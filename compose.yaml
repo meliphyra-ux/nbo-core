@@ -32,6 +32,14 @@ services:
       NBO_LINK_ENROLL_URL: ${NBO_LINK_ENROLL_URL:-}
       NBO_LINK_ENROLL_CODE: ${NBO_LINK_ENROLL_CODE:-}
       NBO_LINK_OWNER_KEY: ${NBO_LINK_OWNER_KEY:-}
+      # How builds run (docs/manual/server-settings.md). Set them in .env; empty means the default.
+      NBO_BUILD_ISOLATION: ${NBO_BUILD_ISOLATION:-}
+      NBO_BUILD_EGRESS: ${NBO_BUILD_EGRESS:-}
+      NBO_BUILD_IMAGE: ${NBO_BUILD_IMAGE:-}
+      NBO_BUILD_CPUS: ${NBO_BUILD_CPUS:-}
+      NBO_BUILD_MEMORY: ${NBO_BUILD_MEMORY:-}
+      NBO_BUILD_MIN_FREE: ${NBO_BUILD_MIN_FREE:-}
+      NBO_BUILD_CONCURRENCY: ${NBO_BUILD_CONCURRENCY:-}
       # Builds are large: keep them on the data volume, not the container layer.
       TEMP: /data/tmp
       TMP: /data/tmp
