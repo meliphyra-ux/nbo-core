@@ -382,7 +382,7 @@ Either edge stops with this line. The install's Secret is missing or blank. Run 
 
 ### A Cloud Run domain stays on "Verify ownership"
 
-Without an edge, a custom domain on Cloud Run goes through a Cloud Run domain mapping, and Google maps a domain only for an account that owns it. The domain's status is `verify_pending` until the account named in the domain's status is a verified owner of the root domain in Google Search Console. The steps are in [Domains without a cluster](./domains.md#domains-without-a-cluster); NBO retries every 5 minutes, and `POST /projects/{id}/domains/{domainId}/check` tries at once.
+Without an edge, a custom domain on Cloud Run goes through a Cloud Run domain mapping, and Google maps a domain only for an account that owns it. The domain's status is `verify_pending` until the account named in the domain's status is a verified owner of the root domain in Google Search Console. While it waits, the domain's `lastError` holds Google's last answer, starting with `Google:`. The steps are in [Domains without a cluster](./domains.md#domains-without-a-cluster); NBO retries every 5 minutes, and `POST /projects/{id}/domains/{domainId}/check` tries at once.
 
 [Domains and the public edge](./domains.md) covers install failures, "Waiting for DNS", certificate errors (CAA, port 80, rate limits), "Cluster setup is out of date", "This cluster has no public entry yet", and the messages and warnings for domains behind Cloudflare.
 

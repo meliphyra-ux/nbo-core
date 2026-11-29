@@ -618,17 +618,21 @@ describe("createDomainLoop with Cloud Run domain mappings", () => {
     });
   });
 
-  it("keeps verify_pending when the domain is not verified, retrying in 5 minutes with no error", async () => {
+  it("keeps verify_pending when the domain is not verified, retrying in 5 minutes with Google's own words", async () => {
     const store = await openTestStore();
     const dom = mapped(store);
     store.updateDomain(dom.id, { lastError: "old" });
     const cr = fakeCloudRun();
-    cr.createError = new MappingNotVerifiedError("not verified");
+    cr.createError = new MappingNotVerifiedError(
+      "gcloud beta run domain-mappings create failed with exit code 1:\nERROR: (gcloud.beta.run.domain-mappings.create) The provided domain does not appear to be verified for the current account so a domain mapping cannot be made.\n",
+    );
     const h = harness(store, { cloudRun: cr.api });
     await h.loop.tick();
+    // Google's own sentence, without gcloud's command line, so the row says why it waits.
     expect(store.getDomain(dom.id)).toMatchObject({
       status: "verify_pending",
-      lastError: "",
+      lastError:
+        "Google: ERROR: (gcloud.beta.run.domain-mappings.create) The provided domain does not appear to be verified for the current account so a domain mapping cannot be made.",
       nextAttemptAt: new Date(t0.getTime() + MIN5).toISOString(),
     });
     await h.loop.tick();

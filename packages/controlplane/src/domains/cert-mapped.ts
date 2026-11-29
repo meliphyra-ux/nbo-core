@@ -48,9 +48,13 @@ export function createMapped(ctx: LoopCtx) {
           await cloudRun.create(target, d.host);
         } catch (err) {
           if (!(err instanceof MappingNotVerifiedError)) throw err;
+          // Google's own words (not gcloud's "<cmd> failed with exit code N:" line), so the row says why it waits.
+          const said = err.message
+            .split("\n")
+            .filter((l, i) => l.trim() && !(i === 0 && / failed with exit code \d+:$/.test(l)));
           store.updateDomain(id, {
             status: "verify_pending",
-            lastError: "",
+            lastError: said.length ? cleanError(`Google: ${said.join(" ").trim()}`, []) : "",
             checkedAt,
             nextAttemptAt: at(mappingRetryMs),
           });
