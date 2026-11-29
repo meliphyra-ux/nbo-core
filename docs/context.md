@@ -2,6 +2,8 @@
 
 Summary of the planning conversation (claude.ai, 2026-10-22) that produced `nbo-spec.md` and the first build plan. Read this for the _why_; the spec holds the _what_.
 
+**Who this is for:** engineers who want to know why NBO is built the way it is, or who work on the Next.js producer (its adapter API facts and mapping are below). The decisions table is a snapshot of 2026-10-22; later decisions are ADRs in `docs/adr/`.
+
 ## Goal
 
 A hosting platform like Vercel that supports most of Vercel's functionality and lets a project switch between cloud providers.
@@ -19,7 +21,7 @@ A hosting platform like Vercel that supports most of Vercel's functionality and 
 | Product name; `.nbo/` is a placeholder                                                                                              | **Open**                                                                                          |
 | The rest of the open decisions                                                                                                      | See the table at the end of `nbo-spec.md`                                                         |
 
-Current status: Step 0 not started.
+Status as of 2026-10-22: Step 0 not started.
 
 ## Architecture rationale
 

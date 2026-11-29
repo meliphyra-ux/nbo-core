@@ -2,6 +2,16 @@
 
 How to run NBO for real sites, on one server you control, with one command. This guide follows the order a first launch happens in. For running NBO on your own computer instead, see [Running NBO for development](./manual/running.md).
 
+**Who this is for:** whoever runs NBO's server: the first launch, connecting clouds and the edge, then backups, upgrades and rollbacks. Each numbered step says when to do it, what you need before you start and how you know it worked.
+
+**Contents:**
+
+- Before you start: [What production mode is](#what-production-mode-is), [The steps at a glance](#the-steps-at-a-glance), [Read this first](#read-this-first), [What you need](#what-you-need)
+- The launch, in order: [1. Prepare a server](#1-prepare-a-server), [2. Start NBO](#2-start-nbo), [3. Connect your clouds](#3-connect-your-clouds), [4. Private repositories](#4-private-repositories), [5. Install the public edge](#5-install-the-public-edge), [6. Deploy your first project](#6-deploy-your-first-project), [7. Team access](#7-team-access), [8. Reaching NBO on its own address](#8-reaching-nbo-on-its-own-address)
+- Optional: [Manage it from code](#manage-it-from-code), [Linking to a hosted dashboard](#linking-to-a-hosted-dashboard-optional)
+- Running it: [Backups and restore](#backups-and-restore), [Upgrading NBO](#upgrading-nbo), [Running without Docker](#running-without-docker)
+- Reference: [Checks in GitLab](#checks-in-gitlab), [Known limits](#known-limits)
+
 ## What production mode is
 
 NBO has two modes, set by `NBO_MODE` when the control-plane starts. Dev is the default. They differ in where your sites run and who can reach them:
@@ -51,8 +61,17 @@ The full list, feature by feature, is in [What has been tried for real](./manual
 
 - **NBO has no login.** Compose publishes the API on the server's loopback address only, and you reach it through an SSH tunnel. Don't change that to a public address, and don't put a VPN or reverse proxy in front of it: requests without an API token are trusted by their Host header, which a proxy can rewrite. NBO's own https address (see [step 8](#8-reaching-nbo-on-its-own-address)) is the one exception, and it lets in only requests with a token and the push webhooks.
 - **The Docker socket makes NBO equal to root on its server.** NBO's container runs as root with the host's Docker socket mounted, because it builds images. Anything that controls that container controls the server. Use a machine dedicated to NBO.
-- **Builds run in a throwaway container that can't reach private addresses.** In production mode everything of a repository's runs in a container of its own on the server's Docker ([Builds](./manual/builds.md#where-builds-run)): the ignored build step, the build command and turning the output into `.nbo/`. It runs as user 1000 with no Linux capabilities and a read-only root, without NBO's files (database, secret key, stored builds), NBO's environment, the Docker socket or any cloud credential, and with limits of 2 CPUs, 4 GB of memory, 4096 processes and 30 minutes per build (`NBO_BUILD_CPUS`, `NBO_BUILD_MEMORY`; [Server settings](./manual/server-settings.md)). NBO clones outside it, so git credentials never enter it, empties its own copy of the clone once it is in the container, and takes back only `.nbo/` (at most 5 GiB, and no links), which it validates as before. So the repository's code can't read NBO's key, database or environment, can't use the Docker socket, and never runs in NBO's process. The build reaches the public internet (installs need it) but not private addresses or the cloud metadata address: NBO puts build containers on a Docker network of their own, `nbo-builds` (its bridge is `nbo-builds0`), and before every build makes sure the server's `DOCKER-USER` firewall chain drops what they send to `169.254.0.0/16` (link-local: on a Google Cloud or AWS virtual machine `169.254.169.254` hands out the machine's own credentials, on Hetzner the server's cloud-init data) and to the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10`, so the server's private network (cluster nodes, databases) is out of reach. DNS (port 53) stays open to those ranges, because Docker's resolver sends a build's lookups from the build's own network, often to a private resolver. NBO adds the rules through a short-lived privileged helper container (`alpine`, pinned by digest) that runs the server's own `iptables`, so iptables-nft servers work too; they are lost on a reboot or a Docker restart, and NBO adds them again before the next build. Check them on the server with `sudo iptables -S DOCKER-USER`: seven lines naming `nbo-builds0`, two `ACCEPT` for port 53 and five `DROP`. If NBO can't add them (rootless Docker, a Docker that refuses `--privileged`, a server without `iptables`), container builds fail with `the build network's firewall rules couldn't be applied (NBO_BUILD_EGRESS=restricted): …` ([Troubleshooting](./manual/troubleshooting.md#the-build-networks-firewall-rules-couldnt-be-applied)); NBO never builds without them on its own. To build without them, set `NBO_BUILD_EGRESS=open` in `.env` and restart NBO: builds then use Docker's default bridge and reach every address, the metadata address included, so run NBO on a machine whose cloud identity has no rights. What the rules don't cover: the server's own addresses (traffic to the server itself doesn't pass `DOCKER-USER`), so keep services on the server bound to `127.0.0.1` or firewalled. The Docker daemon itself is trusted, so a bug that lets a process escape its container would reach the server; and with `NBO_BUILD_ISOLATION=none` (the default in dev mode) builds run as NBO's own user and can read its key and database.
-- **A build that fills the disk is stopped, but only by watching.** What a build writes inside its container has no size limit of its own (only the `.nbo/` it hands back is capped, at 5 GiB). Docker keeps the build's volume under its own data folder (`/var/lib/docker`), on the same disk as NBO's database unless you put them apart. So NBO guards the disk: a build starts only when Docker's data folder and NBO's own data folder (the database's folder and the temporary folder) each have `NBO_BUILD_MIN_FREE` free (default `10g`; otherwise it fails with `not enough free disk: …`), and every 5 seconds while it runs NBO checks again and, when either falls under half of that, removes the build's container and volume and fails it with `stopped: the disk is almost full (…)`. A build can still write a lot in 5 seconds, so give Docker's data folder its own disk or partition anyway: then a build that fills it can't touch NBO's database at all.
+- **Builds run in a throwaway container that can't reach private addresses.** In production mode everything of a repository's runs in a container of its own on the server's Docker ([Builds](./manual/builds.md#where-builds-run)): the ignored build step, the build command and turning the output into `.nbo/`.
+  - **What the container has.** It runs as user 1000 with no Linux capabilities and a read-only root, without NBO's files (database, secret key, stored builds), NBO's environment, the Docker socket or any cloud credential, and with limits of 2 CPUs, 4 GB of memory, 4096 processes and 30 minutes per build (`NBO_BUILD_CPUS`, `NBO_BUILD_MEMORY`; [Server settings](./manual/server-settings.md)).
+  - **What goes in and out.** NBO clones outside it, so git credentials never enter it, empties its own copy of the clone once it is in the container, and takes back only `.nbo/` (at most 5 GiB, and no links), which it validates as before. So the repository's code can't read NBO's key, database or environment, can't use the Docker socket, and never runs in NBO's process.
+  - **Its network.** The build reaches the public internet (installs need it) but not private addresses or the cloud metadata address: NBO puts build containers on a Docker network of their own, `nbo-builds` (its bridge is `nbo-builds0`), and before every build makes sure the server's `DOCKER-USER` firewall chain drops what they send to `169.254.0.0/16` (link-local: on a Google Cloud or AWS virtual machine `169.254.169.254` hands out the machine's own credentials, on Hetzner the server's cloud-init data) and to the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10`, so the server's private network (cluster nodes, databases) is out of reach. DNS (port 53) stays open to those ranges, because Docker's resolver sends a build's lookups from the build's own network, often to a private resolver.
+  - **How the rules get there.** NBO adds the rules through a short-lived privileged helper container (`alpine`, pinned by digest) that runs the server's own `iptables`, so iptables-nft servers work too; they are lost on a reboot or a Docker restart, and NBO adds them again before the next build. Check them on the server with `sudo iptables -S DOCKER-USER`: seven lines naming `nbo-builds0`, two `ACCEPT` for port 53 and five `DROP`.
+  - **When the rules can't be added.** If NBO can't add them (rootless Docker, a Docker that refuses `--privileged`, a server without `iptables`), container builds fail with `the build network's firewall rules couldn't be applied (NBO_BUILD_EGRESS=restricted): …` ([Troubleshooting](./manual/troubleshooting.md#the-build-networks-firewall-rules-couldnt-be-applied)); NBO never builds without them on its own. To build without them, set `NBO_BUILD_EGRESS=open` in `.env` and restart NBO: builds then use Docker's default bridge and reach every address, the metadata address included, so run NBO on a machine whose cloud identity has no rights.
+  - **What the rules don't cover.** The server's own addresses (traffic to the server itself doesn't pass `DOCKER-USER`), so keep services on the server bound to `127.0.0.1` or firewalled. The Docker daemon itself is trusted, so a bug that lets a process escape its container would reach the server; and with `NBO_BUILD_ISOLATION=none` (the default in dev mode) builds run as NBO's own user and can read its key and database.
+- **A build that fills the disk is stopped, but only by watching.** What a build writes inside its container has no size limit of its own (only the `.nbo/` it hands back is capped, at 5 GiB). Docker keeps the build's volume under its own data folder (`/var/lib/docker`), on the same disk as NBO's database unless you put them apart.
+  - A build starts only when Docker's data folder and NBO's own data folder (the database's folder and the temporary folder) each have `NBO_BUILD_MIN_FREE` free (default `10g`; otherwise it fails with `not enough free disk: …`).
+  - Every 5 seconds while it runs NBO checks again and, when either falls under half of that, removes the build's container and volume and fails it with `stopped: the disk is almost full (…)`.
+  - A build can still write a lot in 5 seconds, so give Docker's data folder its own disk or partition anyway: then a build that fills it can't touch NBO's database at all.
 
 > **Not tried for real yet.** Builds in containers have run only on a development machine's Docker, not on a Linux server running NBO with Compose, and the firewall rules have run only on Docker Desktop's virtual machine (where `iptables` lives in Docker's own part of the machine, so a test pointed the helper there), not on a real server.
 
@@ -75,6 +94,12 @@ The full list, feature by feature, is in [What has been tried for real](./manual
 **For private repositories:** a way to add a read-only deploy key to each repository, or a read-only access token (step 4).
 
 ## 1. Prepare a server
+
+**When to do this:** first, on a new server used only for NBO.
+
+**Before you start:** the server described in [What you need](#what-you-need), and an SSH key on your own computer (made below if you don't have one).
+
+**You know it worked when** `ssh root@YOUR_IP` logs you in with your key, Docker is installed, and the firewall lets in port 22 only ([Close the firewall](#close-the-firewall)).
 
 Create a server with Ubuntu 24.04 and add your SSH key while creating it. If you don't have a key yet, run this on your own computer (it also works in Windows PowerShell), and press Enter to accept the default location:
 
@@ -160,6 +185,12 @@ Add `-r` to copy a folder.
 
 ## 2. Start NBO
 
+**When to do this:** after step 1.
+
+**Before you start:** the prepared server from step 1, logged in over SSH.
+
+**You know it worked when** `docker compose ps` shows the container as `healthy` (details below).
+
 ```bash
 git clone --depth 1 https://github.com/meliphyra-ux/nbo-core /opt/nbo
 cd /opt/nbo
@@ -184,6 +215,12 @@ It listens on `127.0.0.1:8081`. If that port is taken, put `NBO_PORT=8091` (or a
 You don't start an edge on this server. In production the edge runs inside your cluster, once you install it in step 5.
 
 ## 3. Connect your clouds
+
+**When to do this:** after step 2, before your first project. Connect Google first if you plan to use it, because a cluster can then store its images there.
+
+**Before you start:** NBO running (step 2), and the credentials for the cloud you connect, as each section below lists.
+
+**You know it worked when** `docker compose exec nbo nbo-server status` lists the connection; each section below gives its own check.
 
 NBO has no web interface. You set it up with `nbo-server`, a command inside the NBO container that connects clouds, installs the edge, sets domains, makes API tokens and sets up projects. Run it on the server, in the folder with `compose.yaml`:
 
@@ -217,6 +254,10 @@ It prints nothing, which is normal. Then `http://localhost:8081` reaches NBO. It
 ### Connect Google Cloud without a key (keyless)
 
 This is the way to prefer. No deployer key exists: you run one setup command in Google's Cloud Shell, it makes Google trust this core's own public key, and the core signs a short-lived token each time it talks to Google. Use a project just for NBO (see the warning in the next section; the deployer account has the same roles).
+
+**Before you start:** a Google Cloud project used only for NBO, a project owner's login for Cloud Shell, and the hosted dashboard that shows the setup command (without it, use a key instead, below).
+
+**You know it worked when** `nbo-server google check` prints `Google trusts only this core's key, and nothing else can act as nbo-deployer.` and exits 0 (below).
 
 First read the core's own Google identity. On the server, in the folder with `compose.yaml`:
 
@@ -257,6 +298,10 @@ The core reads its provider, every provider in the `nbo-cores` pool and the IAM 
 
 You need a Google Cloud project with billing linked, and a Google account that owns it. **Use a project just for NBO.** An existing project works, but NBO's `nbo-deployer` account gets project-wide admin roles there: `roles/run.admin`, `roles/iam.serviceAccountUser`, `roles/iam.serviceAccountAdmin` and `roles/secretmanager.admin`, plus Artifact Registry and service usage admin. Builds run inside NBO and can read the key that unlocks that account (see [Read this first](#read-this-first)). So in a shared project, NBO, any member with the Developer role or a compromised repository could change every Cloud Run service, read every Secret Manager secret and act as any service account in it, including ones your other systems use. Make a new project for NBO, or use one where nothing else matters. You sign in once, NBO creates its own `nbo-deployer` and `nbo-puller` accounts with only the roles they need, and it saves their keys. It doesn't use your login for deploys.
 
+**Before you start:** the project id and a Google account that owns the project.
+
+**You know it worked when** the `connect google` command answers with the connection, and `nbo-server status` lists it.
+
 gcloud is inside the NBO container, so sign in there. On the server, in the folder with `compose.yaml`:
 
 ```bash
@@ -286,6 +331,10 @@ Signing in with your own account is the better choice, because NBO then has only
 
 **A key made this way stays in use.** NBO stores it encrypted and deploys with it from then on, so it keeps owner rights over the project. Anyone who has it controls the project, so treat it like a password. Deleting the key or its account in Google Cloud breaks NBO's connection.
 
+**Before you start:** a project owner's login for Cloud Shell, and an organization that allows service-account keys.
+
+**You know it worked when** the `connect google` command answers with the connection, and `nbo-server status` lists it. A policy error about key creation means your organization blocks keys.
+
 Open [Google Cloud Console](https://console.cloud.google.com), click the `>_` icon at the top right to open Cloud Shell, and run:
 
 ```bash
@@ -314,7 +363,11 @@ A policy error about key creation means your organization blocks keys.
 
 NBO deploys to AWS Lambda with the access key of an IAM user you make for it, in one region. It never uses your own AWS login. The user gets only what NBO needs: Lambda functions whose names start with `nbo-` and their URLs, the ECR repository `nbo` for images, roles under the path `/nbo/` (and passing them to Lambda only), and a check of who it is. Every role NBO makes must carry the **permissions boundary** `nbo-boundary`, a policy you create once that allows only writing logs and calling NBO's own functions; NBO may attach no managed policy but `AWSLambdaBasicExecutionRole` and can't change the boundary. So even someone who stole NBO's key can't make a role worth more than that. NBO prints both exact policies, so you don't copy them from here: the `awsIamPolicy` and `awsBoundaryPolicy` constants in `packages/controlplane/src/clouds/aws-connect.ts`, served at `GET /system/connections/aws/policy` (add `&document=boundary` for the boundary).
 
-You need the `aws` command on your own computer, signed in as someone who may create IAM users. Pick a region, such as `eu-west-1`, and note your 12-digit account id (`aws sts get-caller-identity`). Then, with an SSH tunnel to NBO open (see above), or on the server with `nbo-server api`:
+**Before you start:** the `aws` command on your own computer, signed in as someone who may create IAM users. Pick a region, such as `eu-west-1`, and note your 12-digit account id (`aws sts get-caller-identity`).
+
+**You know it worked when** `connect aws` answers with the connection, and `nbo-server api POST /system/connections/aws/test` passes.
+
+Then, with an SSH tunnel to NBO open (see above), or on the server with `nbo-server api`:
 
 ```bash
 curl -s "http://localhost:8081/system/connections/aws/policy?region=eu-west-1&account=123456789012" > nbo-policy.json
@@ -348,6 +401,10 @@ Then use `{ "target": "lambda" }` as a cloud when you set up a project (step 6),
 ### Connect a Kubernetes cluster
 
 If you don't have a cluster yet, [Creating a Kubernetes cluster](./manual/clusters.md) shows how to make one. For a k3s cluster on Hetzner, follow [Hetzner Cloud](./manual/clusters.md#hetzner-cloud); you can run its commands on this server.
+
+**Before you start:** a cluster (1.30 or newer) with an admin kubeconfig, and a registry: Artifact Registry through a connected Google, or a registry token (table below).
+
+**You know it worked when** the answer holds the cluster's id (`kc_...`), and `nbo-server cluster test <id>` passes.
 
 NBO runs in a container, so it can't see a kubeconfig on the server by itself: you hand it one. The cluster also needs a registry, which is where NBO stores your site images so the cluster can download them. Describe it in a small JSON file, `registry.json`.
 
@@ -392,6 +449,12 @@ Use a token made just for NBO, not your account password. NBO stores it encrypte
 
 ## 4. Private repositories
 
+**When to do this:** when you set up a project whose repository is private. Public repositories need nothing.
+
+**Before you start:** a way to add a read-only deploy key to the repository, or a read-only access token.
+
+**You know it worked when** the project leaves `needs-setup` and its first build starts (`nbo-server api GET /projects/summary`).
+
 NBO reaches each repository with a credential of the project's own, so pushes keep building whatever else is down. A public repository needs none: give its `https://` address. For a private one, pick one per project when you create it (`credential` on `POST /projects/setup`, or later on `PUT /projects/{id}/git`):
 
 - **A deploy key** (recommended): give the repository's SSH address (`git@github.com:you/site.git`) and `{ "kind": "deploy-key" }`. NBO makes a key pair and keeps the private half encrypted. Read the public half from `GET /projects/{id}/git` (`credential.publicKey`) and add it to the repository as a read-only deploy key (on GitHub: the repository's **Settings → Deploy keys**). `POST /projects/{id}/git/deploy-key` makes a new pair when you want to replace it. GitHub, GitLab and Bitbucket are checked against the host keys they publish. Any other git server is remembered in `known_hosts` next to the database the first time NBO reaches it, and refused if its key ever changes; to check it from the very first connection, add its line to that file first.
@@ -430,6 +493,12 @@ The edge is the part of NBO that receives your visitors, holds the HTTPS certifi
 Skip this if you only use Cloud Run: projects then show their `run.app` address, and you can add your own domains through Cloud Run domain mapping (see [Domains without a cluster](./manual/domains.md#domains-without-a-cluster)). That's a Preview feature at Google, so use the edge for real traffic. Traffic splits need the edge. Without an edge, the control-plane log repeats "edge unreachable" and "edge reconcile failed" messages; they're harmless.
 
 A Kubernetes project has no public address until the edge is installed.
+
+**When to do this:** after connecting a cluster (step 3), before your sites need your own domains or HTTPS.
+
+**Before you start:** the cluster's id (`kc_...`), an admin kubeconfig for it (used once, not stored), a Let's Encrypt email, and a domain whose DNS you control (or use the sslip.io address for a trial).
+
+**You know it worked when** `nbo-server edge status --wait` prints the edge's public address, and a project's domain reaches "Active" ([Get HTTPS](#get-https)).
 
 On the server, with `nbo-server`:
 
@@ -483,7 +552,11 @@ Other clusters that run projects need public entry (a relay), which creates anot
 
 ### Trying the Rust edge
 
-NBO has two builds of the edge: the Node edge, which is the default, and a faster one written in Rust that does the same job (ADR 0005 has the measurements). The Rust edge has passed every automated check, but it has not yet served a real site over HTTPS on a real cluster, so it is opt-in. To try it:
+NBO has two builds of the edge: the Node edge, which is the default, and a faster one written in Rust that does the same job (ADR 0005 has the measurements). The Rust edge has passed every automated check, but it has not yet served a real site over HTTPS on a real cluster, so it is opt-in.
+
+**Before you start:** an installed edge. **You know it worked when** a site opens over HTTPS with the padlock (step 3 below).
+
+To try it:
 
 1. Add `NBO_EDGE_IMPL=rust` to `.env` in the NBO folder and run `docker compose up -d`. Without Docker, set it in the control-plane's environment and restart it.
 2. Reinstall the edge: `docker compose exec nbo nbo-server edge reinstall`, then `docker compose exec nbo nbo-server edge status --wait`. The first build of the Rust image compiles the edge inside Docker and takes a few minutes; later reinstalls reuse Docker's cache.
@@ -535,6 +608,12 @@ When the staging trial works, turn staging off. Existing staging certificates st
 
 ## 6. Deploy your first project
 
+**When to do this:** once a cloud is connected (step 3), and the edge is installed if the project runs on Kubernetes (step 5).
+
+**Before you start:** the repository's address, its credential if it is private (step 4), its build command, and the clouds to run it on.
+
+**You know it worked when** `nbo-server api GET /projects/summary` shows the build deployed and the project's address, and the site opens there.
+
 Describe the project as the body of `POST /projects/setup`, as in [step 4](#4-private-repositories), and send it on the server:
 
 ```json
@@ -571,6 +650,12 @@ You can add environments such as `staging` (`POST /projects/{id}/stages`, or Ter
 
 ## 7. Team access
 
+**When to do this:** when a person or a program (Terraform, CI) needs the project API without the SSH tunnel.
+
+**Before you start:** NBO running, a shell on the server.
+
+**You know it worked when** `nbo-server token list` lists the new token, and a request with `Authorization: Bearer <token>` is answered.
+
 NBO has no sign-in, members or roles. It trusts two kinds of caller. A request made on the server (through the SSH tunnel) with no token may do everything. A request with an API token may use the project API from anywhere that can reach NBO, but never `/system/*` (connections, clusters, the edge, tokens). Make a token on the server:
 
 ```bash
@@ -585,7 +670,9 @@ Tokens made while an older NBO had sign-in on keep working if they were made for
 
 You can serve NBO at an address like `https://nbo.example.com` so that programs with an API token (Terraform, CI) and GitHub's push webhooks reach it without the SSH tunnel. On that address NBO answers only requests with a token and the per-project webhooks (which check their own signature); everything else gets `403`. You keep using the tunnel for everything without a token.
 
-Conditions, all of them:
+**When to do this:** only if tokens and webhooks must reach NBO from outside.
+
+**Before you start** (the conditions, all of them):
 
 - The name is not under your projects' base domain. Use `nbo.example.com` with sites on `*.apps.example.com`, not `nbo.apps.example.com`.
 - A DNS A record for the name points at this server, and ports 80 and 443 are open in the firewall.
@@ -601,7 +688,7 @@ Steps:
 
    `compose.public.yaml` adds Caddy (pinned to `caddy:2.8.4`) on ports 80 and 443. Caddy gets the certificate by itself and passes the `Host` header on unchanged. NBO gets `NBO_PUBLIC_URL=https://nbo.example.com`, and its own port stays on `127.0.0.1`. From now on, use the same two `-f` options in every `docker compose` command that starts NBO, including upgrades; a plain `docker compose up -d` restarts NBO without `NBO_PUBLIC_URL`.
 
-3. Check it: `curl https://nbo.example.com/healthz` answers `{"ok":true}`, and `curl -H "Authorization: Bearer <token>" https://nbo.example.com/projects` lists your projects.
+3. Check it. **You know it worked when** `curl https://nbo.example.com/healthz` answers `{"ok":true}`, and `curl -H "Authorization: Bearer <token>" https://nbo.example.com/projects` lists your projects.
 
 `NBO_PUBLIC_URL` must be `https://` with no path, or NBO won't start. If you use your own proxy instead of Caddy, it must pass `Host` unchanged. Check the log with `docker compose logs nbo`.
 
@@ -618,6 +705,12 @@ NBO works fully without a dashboard. If you want a hosted dashboard to drive thi
 ## Backups and restore
 
 NBO has no automatic backups, and none are scheduled: you copy its two volumes by hand. Do it before every upgrade, and on a schedule of your own. If you script it, for example with `cron`, put the date in the file name (`nbo-backup-$(date +%F).tgz`) so a run doesn't overwrite the last good backup, and remember that NBO is stopped while it runs.
+
+**When to do this:** before every upgrade, and on a schedule of your own.
+
+**Before you start:** a few minutes when NBO may be stopped (sites keep serving), and room for the archive on the server and off it.
+
+**You know it worked when** [Check a backup](#check-a-backup) finds both files in the archive, and a copy is off the server.
 
 Copy both volumes while NBO is stopped. Run this in the folder with `compose.yaml`:
 
@@ -648,7 +741,11 @@ Sites keep serving while the control-plane is down, because the edge holds its r
 
 ### Restore onto a new server
 
-For when the old server is gone, or you are moving NBO.
+**When to do this:** the old server is gone, or you are moving NBO.
+
+**Before you start:** `nbo-backup.tgz`, your `.env` file and the commit you wrote down with the backup.
+
+**You know it worked when** the checks in step 6 below pass.
 
 > **Not tried for real yet.** Restoring onto a different server. The backup and restore commands were checked on one machine only (see [Read this first](#read-this-first)).
 
@@ -686,7 +783,9 @@ To come back to the newest version afterwards, follow [Upgrading NBO](#upgrading
 
 ### Check a backup
 
-A backup you have never opened may be empty. List what is inside:
+**When to do this:** after every backup. A backup you have never opened may be empty.
+
+List what is inside:
 
 ```bash
 tar tzf nbo-backup.tgz | grep -E '^(data/nbo\.db|keys/nbo-secret\.key)$'
@@ -705,6 +804,12 @@ Each release of NBO is tagged with its date, `v<year>.<month>.<day>`, and a seco
 To see the release your server runs, use `docker compose exec nbo nbo-server link status` and read `version`. A server from before release tags shows no `version`; a server built from source shows `dev`. A server linked to the hosted dashboard shows its release on its core page, together with these steps whenever a newer release exists. To stay on one release instead of `latest`, set `NBO_IMAGE=ghcr.io/meliphyra-ux/nbo-core:v2026.11.19` in `.env`.
 
 ### Every upgrade
+
+**When to do this:** each time you move to a newer release.
+
+**Before you start:** a shell on the server in the NBO folder, a few minutes when NBO may be stopped, and the admin access the edge reinstall needs.
+
+**You know it worked when** `docker compose ps` shows `healthy`, the log ends with NBO listening (step 3), and `nbo-server edge status --wait` finishes after the reinstall (step 4).
 
 1. **Back up both volumes first.** This is what makes a rollback safe. It uses the image you already have, so do it before you rebuild:
 
@@ -767,6 +872,12 @@ The API also lost its `/api/controlplane` prefix, which only the dashboard's ser
 
 ### Rolling back
 
+**When to do this:** an upgrade went wrong and you want the previous version back.
+
+**Before you start:** the backup from step 1 of [Every upgrade](#every-upgrade) and the commit you wrote down then.
+
+**You know it worked when** `docker compose ps` shows `healthy` on the older image, and your projects are listed as before the upgrade.
+
 **To roll back,** restore the backup you took in step 1 of [Every upgrade](#every-upgrade), and then run the older code on it. Running an older NBO on the upgraded database is not supported: once a variable name exists in two environments, or you have turned on names-only variables, the older NBO refuses to start, and even before then it mishandles rows that newer features created (domain rows, and the clouds and builds of custom environments, which it would show as Production's). So the restore is not optional, and anything you changed in NBO after the backup is lost. Builds follow the same rule. An NBO that reads Neutral Build Output spec 1.0 refuses a build written for a newer minor version of the spec, so after a rollback the builds the newer NBO made can't be promoted or deployed. Rebuild them with the older NBO (the restore already brings back the builds it knew). When NBO moved to spec 1.0 final, the first new build of each project that has functions deployed once, because its content id changed; going back does not undo that.
 
 Rolling back from 2026-11-12 or newer to an NBO from before that date also means restoring the backup. The older NBO looks for its settings under their old table name, finds nothing, and runs as if it had none (no base domain, no Let's Encrypt account, no GitHub App). If it then saves a setting, the newer NBO refuses to start later with `this database has settings in both platform_settings and server_settings`, rather than lose that change silently. The fix is the same: restore the backup from before the upgrade.
@@ -792,7 +903,11 @@ The same NBO, run directly on the server.
 
 > **Not tried for real yet.** Running without Docker. These steps were checked on Windows up to starting in production mode. The `systemd` example hasn't been run.
 
-You need Node.js 24, pnpm, Git, Docker and kubectl on the server, plus gcloud with its beta component if you use Cloud Run (`gcloud components install beta`). Keep the repository checkout there: installing the edge builds its image from it.
+**When to do this:** instead of step 2, if you don't want Docker Compose to run NBO.
+
+**Before you start:** Node.js 24, pnpm, Git, Docker and kubectl on the server, plus gcloud with its beta component if you use Cloud Run (`gcloud components install beta`). Keep the repository checkout there: installing the edge builds its image from it.
+
+**You know it worked when** NBO listens on `127.0.0.1:8081` and `node packages/controlplane/dist/server-cli.js status` answers; then continue from step 3.
 
 ```bash
 git clone <your NBO repository> /opt/nbo
@@ -865,5 +980,5 @@ The repository has a GitLab pipeline that builds, tests and deploys the Next.js 
 - PPR shells don't refresh until the next deploy, even for `"use cache"` content.
 - Cookies set while a PPR page's dynamic part renders are dropped, because headers go out with the shell.
 - The control-plane, and therefore builds and deploys, run on one server.
-- Builds are not isolated from NBO itself, and backups are by hand. Neither is scheduled to change.
+- Backups are by hand and not scheduled to change. Builds run in a container by default (see "Builds run in a throwaway container" above); `NBO_BUILD_ISOLATION=none` turns that off.
 - The edge and relay images are built for x64. Build on an x64 server if your cluster's nodes are x64.

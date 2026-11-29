@@ -2,7 +2,7 @@
 
 NBO is built and tested on one developer machine. Most of the code has run against **fakes**: stand-in servers and command-line tools that answer the way Google, GitHub, Let's Encrypt, Cloudflare or a Kubernetes cluster are supposed to, so the tests are fast and never touch anyone's account. A fake proves that NBO sends the right requests and handles the documented answers. It does not prove that the real service answers the same way, that your network lets the traffic through, or that nothing surprising happens on the first real try.
 
-This chapter says, feature by feature, what has run on real infrastructure and what has not. Read it before you rely on a feature for a site that matters.
+This chapter says, feature by feature, what has run on real infrastructure and what has not. Read it before you rely on a feature for a site that matters; it is for anyone deciding whether to put real sites on NBO.
 
 ## How to read the labels
 

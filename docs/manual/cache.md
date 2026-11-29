@@ -2,6 +2,18 @@
 
 Some pages in a Next.js site are built once and then kept for a while, so visitors get them quickly without your code running each time. This chapter explains what NBO does with such pages, how to make them fresh at once, and what to check when that fails. If your site is a React single-page app or a static site, nothing here applies to you.
 
+**On this page**
+
+- [Which pages are cached](#which-pages-are-cached)
+- [Revalidate from your code](#revalidate-from-your-code)
+- [Revalidate from a CMS](#revalidate-from-a-cms)
+- [Revalidate through NBO](#revalidate-through-nbo)
+- [The revalidation secret](#the-revalidation-secret)
+- [One cache per environment and cloud](#one-cache-per-environment-and-cloud)
+- [What it costs](#what-it-costs)
+- [Limits](#limits)
+- [If it does not work](#if-it-does-not-work)
+
 ## Which pages are cached
 
 In Next.js this feature is called ISR (incremental static regeneration). A page is ISR when its code says how long it may be kept, for example:

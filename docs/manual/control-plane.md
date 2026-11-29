@@ -1,8 +1,17 @@
 # The control-plane
 
-The server behind NBO's API. It owns all state, runs all background work, and is the only thing that talks to the clouds and the edge. **Package:** `packages/controlplane`.
+The control-plane is the server behind NBO's API. It owns all state, runs all background work, and is the only thing that talks to the clouds and the edge. This chapter covers its startup, its modules, every database table, the HTTP API and how a route is written. It is for engineers changing the control-plane. **Package:** `packages/controlplane`.
 
-## Startup: `main.ts`
+**On this page**
+
+- [Startup](#startup)
+- [The modules and how they connect](#the-modules-and-how-they-connect)
+- [The database](#the-database)
+- [The HTTP API](#the-http-api)
+- [How a route is written](#how-a-route-is-written)
+- [Testing without clouds](#testing-without-clouds)
+
+## Startup
 
 **File:** `src/main.ts` → `main()`, in this order:
 
@@ -203,7 +212,7 @@ Every environment the API returns also carries `clusterId` (the cluster it runs 
 
 ### Edge admin additions
 
-The edge's admin API (see [Traffic and the edge](./traffic.md)) gained two things for Speed Insights: `PUT /targets/{host}` accepts an optional `insights: { enabled, inject, sampleRate }` (absent means off; `GET /targets/{host}` returns it when set), and `GET /insights/drain` returns `{ batches: [...] }` and empties what it returned. Core does not call it (see above); a sink-carrying product does. Draining is a GET that **throws data away** for everyone else: any stray `GET /insights/drain` (a curl, a browser tab on the admin port) takes up to a minute of samples that the control-plane then never sees. Edge sync sends the `insights` field and treats a host whose live settings differ as out of sync, so it is re-pushed.
+The edge's admin API (see [Traffic and moving clouds](./traffic.md)) gained two things for Speed Insights: `PUT /targets/{host}` accepts an optional `insights: { enabled, inject, sampleRate }` (absent means off; `GET /targets/{host}` returns it when set), and `GET /insights/drain` returns `{ batches: [...] }` and empties what it returned. Core does not call it (see above); a sink-carrying product does. Draining is a GET that **throws data away** for everyone else: any stray `GET /insights/drain` (a curl, a browser tab on the admin port) takes up to a minute of samples that the control-plane then never sees. Edge sync sends the `insights` field and treats a host whose live settings differ as out of sync, so it is re-pushed.
 
 **Upgrade order: edge first, then the control-plane.** An older edge rejects the backend `id` and the `insights` field with `400`, so a newer control-plane could not sync to it. Without the drain route (`404`), the control-plane just logs once and keeps going.
 

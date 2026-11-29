@@ -349,37 +349,47 @@ export function containerSandboxes(
         } finally {
           await rm(staged, { recursive: true, force: true });
         }
-        await call([
-          "run",
-          "-d",
-          "--init",
-          "--name",
-          container,
-          "--user",
-          "1000:1000",
-          "--cap-drop",
-          "ALL",
-          "--security-opt",
-          "no-new-privileges",
-          "--read-only",
-          "--tmpfs",
-          "/tmp",
-          "--pids-limit",
-          "4096",
-          "--cpus",
-          settings.cpus,
-          "--memory",
-          settings.memory,
-          "--memory-swap",
-          settings.memory,
-          ...(settings.egress === "restricted" ? ["--network", buildNetwork] : []),
-          ...labels(buildId),
-          "-v",
-          `${volume}:/work`,
-          settings.image,
-          "sleep",
-          "infinity",
-        ]);
+        const start = (cpus: string) =>
+          call([
+            "run",
+            "-d",
+            "--init",
+            "--name",
+            container,
+            "--user",
+            "1000:1000",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--read-only",
+            "--tmpfs",
+            "/tmp",
+            "--pids-limit",
+            "4096",
+            "--cpus",
+            cpus,
+            "--memory",
+            settings.memory,
+            "--memory-swap",
+            settings.memory,
+            ...(settings.egress === "restricted" ? ["--network", buildNetwork] : []),
+            ...labels(buildId),
+            "-v",
+            `${volume}:/work`,
+            settings.image,
+            "sleep",
+            "infinity",
+          ]);
+        try {
+          await start(settings.cpus);
+        } catch (err) {
+          // Docker refuses --cpus above the server's CPUs and names the most it allows: a 1-CPU server still builds.
+          const most = /range of CPUs is from [\d.]+ to ([\d.]+)/.exec(errMessage(err))?.[1];
+          if (!most) throw err;
+          log(`This server has ${most} CPUs, fewer than NBO_BUILD_CPUS (${settings.cpus}): the build uses ${most}.\n`);
+          await start(most);
+        }
         if (minFree > 0) {
           const low = await lowOn(minFree, call);
           if (low)

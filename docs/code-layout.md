@@ -2,6 +2,8 @@
 
 How the code is laid out, so a file is quick to find, quick to understand and safe to change. The rule below covers core (`packages/`).
 
+**Who this is for:** engineers adding, moving or splitting a module in core, or adding a tool ignore.
+
 ## The rule
 
 - Every TypeScript package keeps its source in `src/` and its tests in `src/__tests__/` (or `src/<folder>/__tests__/` for a feature folder). Modules are named in kebab-case; React components in PascalCase.
@@ -85,4 +87,19 @@ Everything the tools skip, with the reason. An entry here needs a reason; a new 
 
 ## Moving a file
 
-Use `git mv` and fix the imports in the same commit, with nothing else, so git sees a rename. Then grep for the file's name in `docs/`, `scripts/`, `Dockerfile`, `compose*.yaml`, `CLAUDE.md` and the manual, and update the hits. `pnpm docs:check` checks the repo paths the docs name.
+**When to do this:** a module belongs in another folder under the rule above.
+
+1. Move it with `git mv` and fix the imports in the same commit, with nothing else, so git sees a rename:
+
+   ```bash
+   git mv <old path> <new path>
+   ```
+
+2. Grep for the file's name in `docs/`, `scripts/`, `Dockerfile`, `compose*.yaml`, `CLAUDE.md` and the manual, and update the hits.
+3. Check the docs:
+
+   ```bash
+   pnpm docs:check
+   ```
+
+**You know it worked when** `git log --follow` shows the rename and `pnpm docs:check` (which checks the repo paths the docs name) passes.

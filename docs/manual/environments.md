@@ -1,8 +1,21 @@
 # Environments and variables
 
-An **environment** is one version of your site with its own branch, its own variable values and its own address. NBO gives every project three built-in ones, and you can add your own, such as `staging`. This chapter also covers **variables**, the named settings (API keys, database addresses) your site reads, because each one belongs to an environment.
+An **environment** is one version of your site with its own branch, its own variable values and its own address. NBO gives every project three built-in ones, and you can add your own, such as `staging`. This chapter also covers **variables**, the named settings (API keys, database addresses) your site reads, because each one belongs to an environment, the setting that keeps NBO from storing their values, and deleting a project. It is for anyone who sets up projects on an NBO server, through the API, `nbo-server` or Terraform.
 
 One naming note. This manual says **environment**. NBO's API, its code and Terraform say **stage**, because "environment" in the API already means one cloud a project runs on (a row of `GET /projects/{id}/traffic`). When you read `stage` in a request, it means what this manual calls an environment. A cloud row is a **cloud** in this manual.
+
+**On this page**
+
+- [The built-in environments](#the-built-in-environments)
+- [Adding your own](#adding-your-own)
+- [Ephemeral environments](#ephemeral-environments)
+- [Deleting a project](#deleting-a-project)
+- [Page cache and revalidation secret](#page-cache-and-revalidation-secret)
+- [Password protection](#password-protection)
+- [Variables per environment](#variables-per-environment)
+- [Don't store variable values](#dont-store-variable-values)
+- [Known limits](#known-limits)
+- [Where to go next](#where-to-go-next)
 
 ## The built-in environments
 
@@ -20,9 +33,11 @@ Projects you made before this version have everything under Production: the same
 
 Add one with `POST /projects/{id}/stages` (or Terraform's `nbo_stage`), with `{ "name": "staging", "branch": "develop", "clouds": [...] }`:
 
-- a **name**: 1 to 16 characters, lowercase letters, digits and hyphens (never two hyphens in a row), starting with a letter and not ending with a hyphen. It can't be `production`, `preview` or `development`, can't start with `pv-`, can't have `fn` as a part between hyphens (`fn`, `a-fn`, `fn-b`), can't be exactly two characters long (an address like `qa--shop` is a kind of web address that certificates can't be issued for; environments named that way before keep working), and can't be changed later;
-- a **branch**, such as `develop`. One branch feeds one environment, so it can't be the production branch or another environment's branch;
-- one or more **clouds**, written as in `POST /projects/setup`.
+| Field      | Rules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **name**   | 1 to 16 characters, lowercase letters, digits and hyphens (never two hyphens in a row), starting with a letter and not ending with a hyphen. It can't be `production`, `preview` or `development`, can't start with `pv-`, can't have `fn` as a part between hyphens (`fn`, `a-fn`, `fn-b`), can't be exactly two characters long (an address like `qa--shop` is a kind of web address that certificates can't be issued for; environments named that way before keep working), and can't be changed later. |
+| **branch** | Such as `develop`. One branch feeds one environment, so it can't be the production branch or another environment's branch.                                                                                                                                                                                                                                                                                                                                                                                  |
+| **clouds** | One or more, written as in `POST /projects/setup`.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Adding an environment builds nothing. The first build comes from the next push to its branch (NBO notices within about 45 seconds, or at once through the GitHub webhook), or by starting a build of that environment from the API or Terraform. The first successful deploy gets all of that environment's traffic.
 
@@ -71,10 +86,12 @@ Make one with `POST /projects/{id}/stages`:
 }
 ```
 
-- **hostLabel** makes the address `<hostLabel>--<project>.<base domain>`, such as `feature-login--shop.apps.example.com`. It follows the environment name rules (lowercase letters, digits and hyphens, starting with a letter, never two hyphens in a row, not exactly two characters) and can be up to 40 characters. An address already in use is refused with "that address is taken".
-- **ttlHours** (1 to 2160, so at most 90 days) or **expiresAt** (an exact time, at most 90 days ahead) sets the end time. Give exactly one. `PATCH /projects/{id}/stages/{stageId}` with `{ "expiresAt": "..." }` moves it later or earlier.
-- **label** is free text up to 200 characters that NBO shows and never reads.
-- **clouds** names exactly one cloud.
+| Field                        | Rules                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **hostLabel**                | Makes the address `<hostLabel>--<project>.<base domain>`, such as `feature-login--shop.apps.example.com`. It follows the environment name rules (lowercase letters, digits and hyphens, starting with a letter, never two hyphens in a row, not exactly two characters) and can be up to 40 characters. An address already in use is refused with "that address is taken". |
+| **ttlHours** / **expiresAt** | `ttlHours` (1 to 2160, so at most 90 days) or `expiresAt` (an exact time, at most 90 days ahead) sets the end time. Give exactly one. `PATCH /projects/{id}/stages/{stageId}` with `{ "expiresAt": "..." }` moves it later or earlier.                                                                                                                                     |
+| **label**                    | Free text up to 200 characters that NBO shows and never reads.                                                                                                                                                                                                                                                                                                             |
+| **clouds**                   | Names exactly one cloud.                                                                                                                                                                                                                                                                                                                                                   |
 
 NBO names it `pv-` plus 8 characters and builds nothing yet. The next push to its branch builds it (or `POST /projects/{id}/builds` with its name as `stage`), with **Preview's variables** and `NBO_ENV=preview`. A branch can have only one ephemeral environment at a time, and not the production branch or a custom environment's branch. It takes no custom domains and no traffic split, and like other environments it runs no crons.
 
@@ -143,6 +160,14 @@ Turning the setting on touches only NBO's own database. It does not delete or ch
 ### Honest limits of the deletion
 
 When you turn it on, NBO also hides the old values in stored build logs and error text, then rebuilds the database file (`VACUUM`) with secure deletion on, so old values, edited or deleted earlier, leave the file. Two things remain: the temporary journal files SQLite uses while it does this are **deleted, not overwritten**, so your disk's free blocks may still hold old data until reused; and plain values shorter than 6 characters are not scrubbed from old logs. If a value was a real secret, change it at its source.
+
+## Known limits
+
+- Custom and ephemeral environments have only run against fakes and local tests (see the notes under [Adding your own](#adding-your-own) and [Ephemeral environments](#ephemeral-environments)).
+- Each environment address takes its own Let's Encrypt certificate, so many environments in one week can hit Let's Encrypt's weekly limit; ephemeral ones are capped at 20 per registered domain in 7 days (see [Addresses](#addresses) and [Ephemeral environments](#ephemeral-environments)).
+- Environments other than Production have no cloud-to-cloud transfers, crons or Speed Insights (see [What is different from Production](#what-is-different-from-production)).
+- An older NBO won't start on an upgraded database once a variable name exists in two environments or names-only variables were used; roll back by restoring a backup (see [Variables per environment](#variables-per-environment)).
+- With **Don't store variable values**, pushes don't deploy environments that declare names, and the deletion leaves SQLite's journal files and short plain values in old logs (see [What it costs](#what-it-costs) and [Honest limits of the deletion](#honest-limits-of-the-deletion)).
 
 ## Where to go next
 

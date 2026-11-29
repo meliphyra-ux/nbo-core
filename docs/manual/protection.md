@@ -2,7 +2,15 @@
 
 Deployment protection asks for a password before anyone can open a project's sites. Use it to show unfinished work to a
 client without the rest of the world seeing it, or to keep an internal tool private. The password is one you choose;
-NBO keeps only a salted hash of it.
+NBO keeps only a salted hash of it. This chapter is for anyone who runs projects on NBO: the three settings, how to turn it on, what a visitor sees, what stays open, when a change applies and how it works.
+
+**On this page**
+
+- [The three settings](#the-three-settings)
+- [What a visitor sees](#what-a-visitor-sees)
+- [What stays open](#what-stays-open)
+- [When a change applies](#when-a-change-applies)
+- [How it works](#how-it-works)
 
 ## The three settings
 
@@ -15,12 +23,15 @@ NBO keeps only a salted hash of it.
 The setting covers every address an environment answers on: its default host, its custom domains, and the cloud's own
 addresses (a Cloud Run service's `*.run.app` address and the Kubernetes Service), so there is no way around it.
 
-Set it with `PUT /projects/{id}/protection` and a body such as `{ "mode": "previews", "password": "…" }`, or in the
-hosted dashboard under Project → Settings → Deployment protection. `GET /projects/{id}/protection` answers the setting
-and whether a password is set (`{ "mode": "previews", "passwordSet": true }`), never the password or its hash. The
-password must be 8 to 256 characters. Turning protection on needs a password the first time; after that, a body
-without `password` keeps the stored one, and **Off** keeps it too, so turning protection on again needs no new password.
-Through the link, changing the setting is Tier 2 and the password is sealed in the browser.
+To turn it on:
+
+1. Send `PUT /projects/{id}/protection` with a body such as `{ "mode": "previews", "password": "…" }`, or use the
+   hosted dashboard under Project → Settings → Deployment protection. The password must be 8 to 256 characters.
+2. Read it back with `GET /projects/{id}/protection`. It answers the setting and whether a password is set, never the
+   password or its hash. You know it worked when it answers `{ "mode": "previews", "passwordSet": true }`.
+   Turning protection on needs a password the first time; after that, a body
+   without `password` keeps the stored one, and **Off** keeps it too, so turning protection on again needs no new password.
+   Through the link, changing the setting is Tier 2 and the password is sealed in the browser.
 
 ## What a visitor sees
 

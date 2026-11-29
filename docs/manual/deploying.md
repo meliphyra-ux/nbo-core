@@ -1,6 +1,19 @@
 # Deploying
 
-How a `.nbo/` folder becomes running containers. This is the most cloud-specific part of NBO, so it's covered in detail for Kubernetes, Cloud Run and AWS Lambda.
+This chapter follows a `.nbo/` folder through the code until it runs as containers. It is for engineers changing or debugging NBO's deploy code. This is the most cloud-specific part of NBO, so it's covered in detail for Kubernetes, Cloud Run and AWS Lambda. The code calls each cloud a project runs on an **environment** (a row of the `environments` table); this chapter says **cloud**, and keeps `env` and "environment row" only where it names the code. An environment in the manual's sense (Production, `staging`) is a **stage** in the code.
+
+**On this page**
+
+- [The path through the code](#the-path-through-the-code)
+- [`triggerDeploy`: one cloud](#triggerdeploy-one-cloud)
+- [`deploy`: the same for every cloud](#deploy-the-same-for-every-cloud)
+- [Deploying a stored build](#deploying-a-stored-build)
+- [Kubernetes in detail](#kubernetes-in-detail)
+- [Cloud Run in detail](#cloud-run-in-detail)
+- [AWS Lambda in detail](#aws-lambda-in-detail)
+- [Environment variables at deploy time](#environment-variables-at-deploy-time)
+- [One build, every cloud, then the edge](#one-build-every-cloud-then-the-edge)
+- [Deleting](#deleting)
 
 ## The path through the code
 
@@ -18,16 +31,16 @@ runner.runBuild                      packages/controlplane/src/builds/runner.ts
             `- buildAndDeploy        the app container
 ```
 
-## `triggerDeploy`: one environment
+## `triggerDeploy`: one cloud
 
 **File:** `packages/controlplane/src/deploys/deploy.ts`
 
-1. Loads the environment row.
-2. `deployAppName(env)` picks the name used for every cloud object, `p` + the first 8 characters of the project id + `-` + the environment name, for example `p4715bebb-k8s` (environment names are `cloudrun`, `lambda`, `k8s` for the local cluster or the upgraded `default` cluster, and `k8s-<cluster name>` for every other connected cluster). Stable across deploys, so each deploy updates the same objects.
+1. Loads the cloud's environment row.
+2. `deployAppName(env)` picks the name used for every cloud object, `p` + the first 8 characters of the project id + `-` + the cloud's name, for example `p4715bebb-k8s` (cloud names are `cloudrun`, `lambda`, `k8s` for the local cluster or the upgraded `default` cluster, and `k8s-<cluster name>` for every other connected cluster). Stable across deploys, so each deploy updates the same objects.
 3. `store.ensureCronSigningSecret(envId)` gets (or creates) a secret that the app uses to verify cron calls really come from NBO. Passed as `NBO_CRON_SIGNING_SECRET`.
-4. Creates the right **target** for `env.target`. In production, a Kubernetes environment records the id of its cluster (`clusterId` in its config), and the deploy reads that cluster's own credentials and registry, never another cluster's. If the environment has no `clusterId`, or its cluster has been disconnected, the deploy is refused before anything is created. For Cloud Run, reads `project`, `region`, `arRepo` from the environment's config; missing any → error. For Lambda, needs the AWS connection, and the environment's `region` must be the connection's.
+4. Creates the right **target** for `env.target`. In production, a Kubernetes cloud records the id of its cluster (`clusterId` in its config), and the deploy reads that cluster's own credentials and registry, never another cluster's. If the cloud has no `clusterId`, or its cluster has been disconnected, the deploy is refused before anything is created. For Cloud Run, reads `project`, `region`, `arRepo` from the cloud's config; missing any → error. For Lambda, needs the AWS connection, and the cloud's `region` must be the connection's.
 5. Inserts a `deployments` row (status `pending`).
-6. Calls `deploy(...)`, then records success (URL, content id) or failure (error text) on the deployment row. After a successful deploy, `store.registerCronsFromManifest` records the build's `crons.json` schedules for this environment.
+6. Calls `deploy(...)`, then records success (URL, content id) or failure (error text) on the deployment row. After a successful deploy, `store.registerCronsFromManifest` records the build's `crons.json` schedules for this cloud.
 
 ## `deploy`: the same for every cloud
 
@@ -99,7 +112,7 @@ Deleting an environment's apps also deletes its cache.
 
 `buildAndDeployApp`:
 
-1. `prepareCliDeployDir()`: copies the built `nbo` CLI (`packages/cli/dist` with its dependencies) to a temp folder. It is shared (`cliDeployDirs` in `kubernetes-target.ts`, `cli-deploy-dir.ts`): every environment of one build reuses one copy, prepares never overlap, and the last user removes it.
+1. `prepareCliDeployDir()`: copies the built `nbo` CLI (`packages/cli/dist` with its dependencies) to a temp folder. It is shared (`cliDeployDirs` in `kubernetes-target.ts`, `cli-deploy-dir.ts`): every cloud of one build reuses one copy, prepares never overlap, and the last user removes it.
 2. `buildImage(...)`: `docker build` with `appDockerfile`:
 
    ```
@@ -145,7 +158,7 @@ On **Cloud Run**, a new revision gets every new request once it is ready, so thi
 
 **Files:** `packages/deploy/src/cloudrun-target.ts`, `packages/adapter-cloudrun/src/{image,deploy,iam}.ts`
 
-Settings per environment: Google `project`, `region` and `arRepo` (`<region>-docker.pkg.dev/<project>/nbo`).
+Settings per cloud: Google `project`, `region` and `arRepo` (`<region>-docker.pkg.dev/<project>/nbo`).
 
 ### Functions
 
@@ -181,7 +194,7 @@ Inside the app container, `nbo serve` sees the `K_SERVICE` environment variable 
 
 > **Not tried for real yet.** Everything on Lambda: images with the Web Adapter, functions, function URLs, signed calls between them, variables and the "already live" check ran against a fake `aws` command and a fake Docker only. No real AWS account was used. `scripts/verify-lambda.sh` is the first real run; it costs money on your AWS bill.
 
-Settings per environment: `region` (always the AWS connection's) and `cronsEnabled`. There is no cluster or project to choose: everything goes into the one AWS account and region you connected (see [Connect AWS (Lambda)](../production.md#connect-aws-lambda)).
+Settings per cloud: `region` (always the AWS connection's) and `cronsEnabled`. There is no cluster or project to choose: everything goes into the one AWS account and region you connected (see [Connect AWS (Lambda)](../production.md#connect-aws-lambda)).
 
 ### What runs where
 

@@ -1,6 +1,17 @@
 # Inside a running app
 
-What happens inside the container when a visitor's request arrives. The same code runs locally (`nbo serve`), on Kubernetes, on Cloud Run and on AWS Lambda. That is the point of NBO.
+This chapter follows a visitor's request inside a deployed app's container: start-up, the router, static files, functions, middleware, ISR and crons. It is for engineers changing `nbo serve` or debugging how a site answers. The same code runs locally (`nbo serve`), on Kubernetes, on Cloud Run and on AWS Lambda. That is the point of NBO.
+
+**On this page**
+
+- [The container starts](#the-container-starts)
+- [Every request](#every-request)
+- [The router](#the-router)
+- [Serving a static file](#serving-a-static-file)
+- [Calling a function](#calling-a-function)
+- [Middleware](#middleware)
+- [ISR: incremental static regeneration](#isr-incremental-static-regeneration)
+- [Scheduled jobs (crons)](#scheduled-jobs-crons)
 
 ## The container starts
 
@@ -13,7 +24,7 @@ node dist/main.js serve /app/app --port 8080
 **File:** `packages/cli/src/serve.ts` → `runServe`
 
 1. `applyBakedEnv()`: reads `/env.json` (baked in at deploy time) into `process.env`.
-2. `validate("/app/app")`: refuses to start on a broken build, including one made for a newer minor version of the spec than this `nbo` reads (see [Builds](./builds.md#the-output-and-spec-10)).
+2. `validate("/app/app")`: refuses to start on a broken build, including one made for a newer minor version of the spec than this `nbo` reads (see [Builds](./builds.md#the-output-and-the-spec-version)).
 3. `resolveFunctions(nboDir, …)`: decides **how to reach functions**:
    - URLs given with `--function name=url`, or found in `/functions.json` (baked in at deploy time):
      - with `K_SERVICE` set (we're on Cloud Run) → `createCloudRunURLs`: adds a Google identity token to each call, because Cloud Run functions are private;

@@ -1,6 +1,15 @@
 # Running NBO for development
 
-This chapter is about **dev mode**: running NBO on your own computer to try it or to work on its code. Dev mode deploys to a local kind cluster and gives sites addresses like `name.127.0.0.1.sslip.io`. To run NBO for real sites, with your own domains and certificates, read [Launch NBO on a server](../production.md) instead.
+This chapter is about **dev mode**: running NBO on your own computer to try it or to work on its code. It is for engineers working on NBO and covers the tools to install, first-time setup, starting the servers, settings, everyday commands and what to do after changing code. Dev mode deploys to a local kind cluster and gives sites addresses like `name.127.0.0.1.sslip.io`. To run NBO for real sites, with your own domains and certificates, read [Launch NBO on a server](../production.md) instead.
+
+**On this page**
+
+- [What you need installed](#what-you-need-installed)
+- [First-time setup](#first-time-setup)
+- [Starting the three servers](#starting-the-three-servers)
+- [Settings (environment variables)](#settings-environment-variables)
+- [Everyday commands](#everyday-commands)
+- [After changing code](#after-changing-code)
 
 ## What you need installed
 
@@ -35,9 +44,9 @@ For Cloud Run, log in once with `gcloud auth login` and pick a project with `gcl
 
 ## Starting the three servers
 
-Open three terminals at the repository root.
+Open three terminals at the repository root and follow these steps in order.
 
-**1. Edge**
+### 1. Edge
 
 ```bash
 node packages/edge/dist/main.js
@@ -54,7 +63,7 @@ cd packages/edge-rs && cargo build --release
 
 On Windows the binary is `nbo-edge.exe`. Use one or the other, never both. Which one NBO installs on a real cluster is a different setting, `NBO_EDGE_IMPL` (see [Server settings](./server-settings.md)).
 
-**2. Control-plane**
+### 2. Control-plane
 
 ```bash
 NBO_CONTROL_PLANE_DB=./nbo.db node packages/controlplane/dist/main.js
@@ -62,15 +71,15 @@ NBO_CONTROL_PLANE_DB=./nbo.db node packages/controlplane/dist/main.js
 
 Listens on `127.0.0.1:8081`. Creates the database file if it doesn't exist and upgrades older ones automatically (`src/store/migrate.ts`).
 
-**3. Check that it answers**
+### 3. Check that it answers
 
 ```bash
 curl http://127.0.0.1:8081/healthz
 ```
 
-It answers `{"ok":true}`. The API is at plain paths on that address, for example `http://127.0.0.1:8081/projects`. NBO has no web page of its own: you drive it through the API, Terraform or `nbo-server`, and the control-plane never has to be reachable from outside your machine.
+You know it worked when it answers `{"ok":true}`. The API is at plain paths on that address, for example `http://127.0.0.1:8081/projects`. NBO has no web page of its own: you drive it through the API, Terraform or `nbo-server`, and the control-plane never has to be reachable from outside your machine.
 
-**4. Add a project**
+### 4. Add a project
 
 `nbo-server` is the operator's command (`node packages/controlplane/dist/server-cli.js`; inside the Docker image it is simply `nbo-server`). Describe the project as the body of `POST /projects/setup` in a file:
 
@@ -91,7 +100,9 @@ node packages/controlplane/dist/server-cli.js project setup --body-file site.jso
 node packages/controlplane/dist/server-cli.js api GET /projects/summary
 ```
 
-The second command shows the build's progress. Once it has deployed, the site answers at `http://hello.127.0.0.1.sslip.io:9443`. `node packages/controlplane/dist/server-cli.js help` lists every command; `api <METHOD> <path>` sends any API request.
+The second command shows the build's progress. You know it worked when, once it has deployed, the site answers at `http://hello.127.0.0.1.sslip.io:9443`. `node packages/controlplane/dist/server-cli.js help` lists every command; `api <METHOD> <path>` sends any API request.
+
+### Order of starting
 
 Start the edge before the control-plane if you can. If you don't, nothing breaks: the control-plane re-sends every project's traffic split to the edge once it's reachable.
 

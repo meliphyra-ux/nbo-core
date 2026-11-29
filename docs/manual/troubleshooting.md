@@ -1,10 +1,32 @@
 # Troubleshooting
 
-This chapter is the index by symptom. Each entry quotes the message you see, says in plain words what caused it, and links to the chapter section that has the fix. Find the message (or a piece of it) with the search box.
+This chapter is the index by symptom. Each entry quotes the message you see, says in plain words what caused it, and links to the chapter section that has the fix. It is for anyone who runs or uses an NBO server and sees an error. Find the message (or a piece of it) with the search box, or start from the list of groups below.
 
 Commands are written for a server in production mode first: NBO in Docker Compose, your sites in a connected Kubernetes cluster or on Cloud Run. Run `kubectl` from your own computer with your own kubeconfig for that cluster (the one you used to connect it). Each project runs in its own namespace, `nbo-p-<id>`, where `<id>` is the project's id from the dashboard's address bar (`/projects/<id>`). Lines that start with **Dev mode:** are for NBO started from the repository on your own computer, with the local `kind` cluster.
 
-Jump to a group: [NBO won't start](#nbo-wont-start), [Docker Compose](#docker-compose), [API tokens and access](#api-tokens-and-access), [Ephemeral and other environments](#ephemeral-and-other-environments), [Page cache](#page-cache), [Upgrades and rolling back](#upgrades-and-rolling-back), [Rust edge](#rust-edge), and [chapters with their own troubleshooting](#chapters-with-their-own-troubleshooting).
+**On this page**
+
+- [Where to look first](#where-to-look-first)
+- [NBO won't start](#nbo-wont-start)
+- [Docker Compose](#docker-compose)
+- [API tokens and access](#api-tokens-and-access)
+- [Reaching the API](#reaching-the-api)
+- [Several clusters](#several-clusters)
+- [Connections](#connections)
+- [Setup](#setup)
+- [Builds](#builds)
+- [Deploys](#deploys)
+- [Visiting the site](#visiting-the-site)
+- [Traffic](#traffic)
+- [Speed Insights](#speed-insights)
+- [Domains and the public edge](#domains-and-the-public-edge)
+- [Git and pushes](#git-and-pushes)
+- [Ephemeral and other environments](#ephemeral-and-other-environments)
+- [Page cache](#page-cache)
+- [Upgrades and rolling back](#upgrades-and-rolling-back)
+- [Rust edge](#rust-edge)
+- [Chapters with their own troubleshooting](#chapters-with-their-own-troubleshooting)
+- [Windows notes](#windows-notes)
 
 ## Where to look first
 

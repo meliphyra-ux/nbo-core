@@ -1,6 +1,24 @@
 # Builds
 
-A **build** turns one commit into a `.nbo/` folder, then deploys it everywhere the project runs. This chapter covers the first half: from repository to `.nbo/`. The [Deploying](./deploying.md) chapter covers the second.
+A **build** turns one commit into a `.nbo/` folder, then deploys it everywhere the project runs. This chapter covers the first half: from repository to `.nbo/`, with where builds run, what each build keeps, the queue, the producers and validation. It is for engineers changing NBO's build code and for operators who want to know what a build does. The [Deploying](./deploying.md) chapter covers the second half.
+
+**On this page**
+
+- [Where builds run](#where-builds-run)
+- [The build record](#the-build-record)
+- [What each build keeps](#what-each-build-keeps)
+- [Reading a log as a stream](#reading-a-log-as-a-stream)
+- [Live builds](#live-builds)
+- [Builds per environment](#builds-per-environment)
+- [Promote jobs](#promote-jobs)
+- [The queue](#the-queue)
+- [Step by step: `runBuild`](#step-by-step-runbuild)
+- [The static producer](#the-static-producer)
+- [The Next adapter](#the-next-adapter)
+- [Next 14 and 15](#next-14-and-15)
+- [The output and the spec version](#the-output-and-the-spec-version)
+- [The writer](#the-writer)
+- [Validation](#validation)
 
 ## Where builds run
 
@@ -156,7 +174,7 @@ The clone, and in container mode the build's container and volume, are deleted i
 3. With `spa`, `writer.setFallbackToRoot()` adds a rule: unknown paths serve `/index.html`.
 4. `writer.write()`.
 
-## The Next.js adapter
+## The Next adapter
 
 **File:** `packages/next-adapter/src/adapter.js`
 
@@ -194,7 +212,7 @@ Differences from Next.js 16:
 
 `scripts/verify-next-legacy.sh` builds `fixtures/next14-app` and `fixtures/next15-app`, produces their `.nbo/`, serves it with `nbo serve` and checks pages, a dynamic route, middleware, a route handler, ISR, the Pages Router and static files.
 
-## The output and spec 1.0
+## The output and the spec version
 
 Every producer ends by writing the same folder, `.nbo/`. It is cloud-neutral: it says what the app needs, never where it runs, so it holds no cloud names, account ids, region codes or secret values. The format is the **Neutral Build Output spec**, written in `docs/nbo-spec.md` in the repository and now at version 1.0.
 

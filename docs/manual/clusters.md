@@ -1,6 +1,19 @@
 # Creating a Kubernetes cluster
 
-NBO can deploy your apps to a Kubernetes cluster you own. **Kubernetes** is software that runs containers across one or more computers (called **nodes**). A **cluster** is that group of computers plus the control software. This chapter shows how to create one at three providers and what NBO needs from it. If you already have a cluster, jump to "Any other cluster".
+NBO can deploy your apps to a Kubernetes cluster you own. **Kubernetes** is software that runs containers across one or more computers (called **nodes**). A **cluster** is that group of computers plus the control software. This chapter is for the person who runs NBO's server: it says what NBO needs from a cluster, how to check one, how to create one at GKE, Hetzner or DigitalOcean, how to connect it (one or several) and how to remove NBO again. If you already have a cluster, jump to [Any other cluster](#any-other-cluster).
+
+**On this page**
+
+- [What NBO needs from a cluster](#what-nbo-needs-from-a-cluster)
+- [Check any cluster before connecting](#check-any-cluster-before-connecting)
+- [Google Kubernetes Engine (GKE)](#google-kubernetes-engine-gke)
+- [Hetzner Cloud](#hetzner-cloud)
+- [DigitalOcean](#digitalocean)
+- [Connect it in NBO](#connect-it-in-nbo)
+- [Connecting several clusters](#connecting-several-clusters)
+- [Any other cluster](#any-other-cluster)
+- [Disconnecting and removing NBO](#disconnecting-and-removing-nbo)
+- [Known limits](#known-limits)
 
 ## What NBO needs from a cluster
 
@@ -32,7 +45,7 @@ kubectl expose deployment lb-test --type=LoadBalancer --port=80
 kubectl get service lb-test --watch
 ```
 
-Wait until the `EXTERNAL-IP` column shows an address instead of `<pending>` (a minute or two is normal). Then clean up:
+You know it worked when the `EXTERNAL-IP` column shows an address instead of `<pending>` (a minute or two is normal). Then clean up:
 
 ```bash
 kubectl delete service,deployment lb-test
@@ -67,70 +80,70 @@ Hetzner is a low-cost European host. It has no one-click Kubernetes, so a commun
 1. Create a Hetzner Cloud project and, under Security, an API token with read and write rights.
 2. Install `hetzner-k3s`, `kubectl` and Helm. On an Ubuntu server you don't need Homebrew:
 
-```bash
-wget https://github.com/vitobotta/hetzner-k3s/releases/latest/download/hetzner-k3s-linux-amd64
-chmod +x hetzner-k3s-linux-amd64
-mv hetzner-k3s-linux-amd64 /usr/local/bin/hetzner-k3s
-snap install kubectl --classic
-snap install helm --classic
-hetzner-k3s --version
-```
+   ```bash
+   wget https://github.com/vitobotta/hetzner-k3s/releases/latest/download/hetzner-k3s-linux-amd64
+   chmod +x hetzner-k3s-linux-amd64
+   mv hetzner-k3s-linux-amd64 /usr/local/bin/hetzner-k3s
+   snap install kubectl --classic
+   snap install helm --classic
+   hetzner-k3s --version
+   ```
 
-The tool's README at github.com/vitobotta/hetzner-k3s covers other systems. NBO's own `kubectl` is inside its container, so the machine needs one of its own for this.
+   The tool's README at github.com/vitobotta/hetzner-k3s covers other systems. NBO's own `kubectl` is inside its container, so the machine needs one of its own for this.
 
 3. Write a config file, `cluster.yaml`:
 
-```yaml
-hetzner_token: <your API token>
-cluster_name: nbo
-kubeconfig_path: "./kubeconfig"
-k3s_version: v1.32.0+k3s1
+   ```yaml
+   hetzner_token: <your API token>
+   cluster_name: nbo
+   kubeconfig_path: "./kubeconfig"
+   k3s_version: v1.32.0+k3s1
 
-networking:
-  ssh:
-    port: 22
-    use_agent: false
-    public_key_path: "~/.ssh/id_ed25519.pub"
-    private_key_path: "~/.ssh/id_ed25519"
-  allowed_networks:
-    ssh:
-      - 0.0.0.0/0
-    api:
-      - 0.0.0.0/0
+   networking:
+     ssh:
+       port: 22
+       use_agent: false
+       public_key_path: "~/.ssh/id_ed25519.pub"
+       private_key_path: "~/.ssh/id_ed25519"
+     allowed_networks:
+       ssh:
+         - 0.0.0.0/0
+       api:
+         - 0.0.0.0/0
 
-masters_pool:
-  instance_type: cpx22
-  instance_count: 1
-  locations:
-    - fsn1
+   masters_pool:
+     instance_type: cpx22
+     instance_count: 1
+     locations:
+       - fsn1
 
-worker_node_pools:
-  - name: workers
-    instance_type: cpx32
-    instance_count: 2
-    location: fsn1
-```
+   worker_node_pools:
+     - name: workers
+       instance_type: cpx32
+       instance_count: 2
+       location: fsn1
+   ```
 
-`k3s_version` must be v1.30 or newer; `hetzner-k3s releases` lists what is available. Server type names change over time, so take current ones from the tool's README. Use x64 types, not ARM (`cax`), because NBO's images are x64. This file holds your API token, so never commit it to a repository. Three control-plane servers is the sturdy setup; one is fine for trying things out.
+   `k3s_version` must be v1.30 or newer; `hetzner-k3s releases` lists what is available. Server type names change over time, so take current ones from the tool's README. Use x64 types, not ARM (`cax`), because NBO's images are x64. This file holds your API token, so never commit it to a repository. Three control-plane servers is the sturdy setup; one is fine for trying things out.
 
 4. Create the cluster:
 
-```bash
-hetzner-k3s create --config cluster.yaml
-export KUBECONFIG=./kubeconfig
-```
+   ```bash
+   hetzner-k3s create --config cluster.yaml
+   export KUBECONFIG=./kubeconfig
+   ```
 
-The kubeconfig is written next to the config file. Keep it private: it is an admin login.
+   The kubeconfig is written next to the config file. Keep it private: it is an admin login.
 
-Run the checks above, with one change: Hetzner won't create a load balancer without a location. Add it after the `expose` command, using the location from `cluster.yaml`:
+5. Run the checks above, with one change: Hetzner won't create a load balancer without a location. Add it after the `expose` command, using the location from `cluster.yaml`:
 
-```bash
-kubectl annotate service lb-test load-balancer.hetzner.cloud/location=fsn1
-```
+   ```bash
+   kubectl annotate service lb-test load-balancer.hetzner.cloud/location=fsn1
+   ```
 
-Without it, `kubectl describe service lb-test` shows `neither load-balancer.hetzner.cloud/location nor load-balancer.hetzner.cloud/network-zone set`. NBO's own load balancers don't need this step: NBO reads the location from your nodes when you connect the cluster, and saves it. A cluster connected with an older NBO has no location saved yet. Update its setup once with admin credentials: `nbo-server cluster update-setup kc_... --admin-kubeconfig-file -`, with the kubeconfig on stdin. Or use the `NBO_LB_ANNOTATIONS` line described in [Launch NBO on a server](../production.md).
+   Without it, `kubectl describe service lb-test` shows `neither load-balancer.hetzner.cloud/location nor load-balancer.hetzner.cloud/network-zone set`. NBO's own load balancers don't need this step: NBO reads the location from your nodes when you connect the cluster, and saves it. A cluster connected with an older NBO has no location saved yet. Update its setup once with admin credentials: `nbo-server cluster update-setup kc_... --admin-kubeconfig-file -`, with the kubeconfig on stdin. Or use the `NBO_LB_ANNOTATIONS` line described in [Launch NBO on a server](../production.md).
 
-If the test still never gets an address, check that the Hetzner cloud controller pod is running: `kubectl -n kube-system get pods | grep hcloud`.
+   You know it worked when the test service gets an address. If it never does, check that the Hetzner cloud controller pod is running: `kubectl -n kube-system get pods | grep hcloud`.
 
 **Cost:** you pay per server and per load balancer. Check Hetzner's pricing page. To remove everything, first set `protect_against_deletion: false` in `cluster.yaml` (the tool refuses to delete a protected cluster), then run `hetzner-k3s delete --config cluster.yaml` and type the cluster name when it asks you to confirm.
 
@@ -159,7 +172,7 @@ On the NBO server, with `nbo-server` (see [Connect your clouds](../production.md
 
 1. Get the cluster's admin kubeconfig (from `cat kubeconfig` or `doctl kubernetes cluster kubeconfig show`).
 2. Write a `registry.json` that says where images live (below).
-3. Connect it with a **name** (see "Connecting several clusters" below):
+3. Connect it with a **name** (see [Connecting several clusters](#connecting-several-clusters) below):
 
    ```bash
    docker compose cp registry.json nbo:/tmp/registry.json
@@ -168,7 +181,7 @@ On the NBO server, with `nbo-server` (see [Connect your clouds](../production.md
    docker compose exec nbo rm /tmp/registry.json
    ```
 
-   Add `--context <name>` for a context other than the kubeconfig's current one. NBO checks the version, installs its account and answers with the cluster's id (`kc_...`).
+   Add `--context <name>` for a context other than the kubeconfig's current one. NBO checks the version and installs its account. You know it worked when it answers with the cluster's id (`kc_...`).
 
 Images need somewhere to live. With Google Cloud connected, NBO can push them to Artifact Registry: `{ "registry": { "kind": "artifact-registry" } }`. That needs Google Cloud connected first; NBO refuses it otherwise. Without it, name a registry such as Docker Hub or GitHub's `ghcr.io`: `{ "registry": { "kind": "custom", "server": "ghcr.io/you", "username": "you" }, "registryPassword": "..." }`.
 
@@ -179,7 +192,7 @@ Images need somewhere to live. With Google Cloud connected, NBO can push them to
 NBO can connect **any number of clusters** at once, for example one in Europe and one in the US, or a cheap one for previews. Run `nbo-server connect kubernetes` for each one. Every cluster has:
 
 - A **name** you choose when you connect it. Use 1 to 30 lowercase letters, digits or hyphens, starting and ending with a letter or digit (`prod-eu`, `hetzner1`). Two clusters cannot share a name.
-- Its **own credentials and registry**, stored encrypted and used only for that cluster. NBO's install (described under "Any other cluster") is done separately in each cluster, so each one gets its own `nbo-controller` account.
+- Its **own credentials and registry**, stored encrypted and used only for that cluster. NBO's install (described under [Any other cluster](#any-other-cluster)) is done separately in each cluster, so each one gets its own `nbo-controller` account.
 - Its own checks and changes: `nbo-server cluster test <id>`, `PUT /system/connections/kubernetes/{id}` (new credentials or registry, through `nbo-server api`) and `nbo-server disconnect kubernetes <id>`.
 
 **Names cannot be changed.** The names NBO gives a project's clouds on that cluster, such as `k8s-prod-eu`, are built from the cluster name, so to rename a cluster you disconnect it and connect it again. Replacing its credentials keeps the name.
@@ -244,3 +257,10 @@ gcloud iam service-accounts remove-iam-policy-binding nbo-deployer@PROJECT.iam.g
 ```
 
 The `nbo-puller` key, if the core made one, is revoked as above. The `nbo` Artifact Registry repository holds your images: delete it with `gcloud artifacts repositories delete nbo --location REGION` once you no longer need them.
+
+## Known limits
+
+- NetworkPolicies keep projects apart only where the cluster's network plugin (CNI) enforces them; elsewhere they are silently ignored (see [What NBO needs from a cluster](#what-nbo-needs-from-a-cluster)).
+- Cluster names can't be changed: disconnect and connect again to rename (see [Connecting several clusters](#connecting-several-clusters)).
+- Disconnecting revokes nothing in the cluster or in Google Cloud; delete the token, keys or provider yourself (see [Disconnecting and removing NBO](#disconnecting-and-removing-nbo)).
+- A registry other than Artifact Registry has only run against fake commands (see [Connect it in NBO](#connect-it-in-nbo)).

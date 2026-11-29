@@ -861,6 +861,32 @@ describe("runner with the container sandbox", () => {
     },
   );
 
+  it("on a server with fewer CPUs than NBO_BUILD_CPUS, starts the build with the CPUs Docker has and says so", async () => {
+    const d = fakeDocker({
+      run: (args) => {
+        if (args[args.indexOf("--cpus") + 1] === "2")
+          throw new Error(
+            "docker run -d ... failed with exit code 125:\ndocker: Error response from daemon: range of CPUs is from 0.01 to 1.00, as there are only 1 CPUs available\nRun 'docker run --help' for more information\n",
+          );
+        return "";
+      },
+      // The container started: the build command is what fails now, not the start.
+      exec: (args) => {
+        if (args.includes("sh")) throw new Error("npm run build failed with exit code 2:\n");
+        return "";
+      },
+    });
+    const { store, build } = await project("npm run build");
+    await createRunner(store, trigger(), { sandbox: containerSandboxes(settings, { docker: d.exec }) }).runBuild(
+      build.id,
+    );
+    const runs = d.lines().filter((l) => l.startsWith("run -d"));
+    expect(runs.map((l) => /--cpus (\S+)/.exec(l)![1])).toEqual(["2", "1.00"]);
+    const got = store.getBuild(build.id)!;
+    expect(got.error).toBe("npm run build failed with exit code 2");
+    expect(got.log).toContain("This server has 1.00 CPUs, fewer than NBO_BUILD_CPUS (2): the build uses 1.00.");
+  });
+
   it("a failed build command still removes the container and the volume", async () => {
     const d = fakeDocker({ exec: () => Promise.reject(new Error("npm run build failed with exit code 2:\n")) });
     const { store, build } = await project("npm run build");

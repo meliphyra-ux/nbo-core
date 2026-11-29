@@ -4,7 +4,26 @@
 
 The best reason to use it with NBO: a domain tells you the DNS record it needs, so the same file can create that record at your DNS provider, with no copying.
 
+This chapter is for anyone who wants to manage NBO projects, environments, variables, domains and traffic from code. It covers the token, the connection, installing the provider, an example, a first run step by step, how the provider behaves, private repositories and importing what you already have.
+
 **What's been tried.** Only part of it. Read [What has been tried](#what-has-been-tried) before you rely on it.
+
+**On this page**
+
+- [What it manages](#what-it-manages)
+- [Make an API token](#make-an-api-token)
+- [Connect to NBO](#connect-to-nbo)
+- [Install the provider](#install-the-provider)
+- [An example](#an-example)
+- [Environments](#environments)
+- [Keeping values out of NBO](#keeping-values-out-of-nbo)
+- [Your first run, step by step](#your-first-run-step-by-step)
+- [How it behaves](#how-it-behaves)
+- [Private repositories](#private-repositories)
+- [Importing what you already have](#importing-what-you-already-have)
+- [What has been tried](#what-has-been-tried)
+- [Troubleshooting](#troubleshooting)
+- [Known limits](#known-limits)
 
 ## What it manages
 
@@ -48,7 +67,7 @@ The provider isn't on the Terraform Registry yet, so you download it from your o
 4. Put it in Terraform's plugins folder. On Linux and macOS that is `~/.terraform.d/plugins/registry.terraform.io/nbo/nbo/0.1.0/<platform>/`, for example `linux_amd64`. On Windows it is `%APPDATA%\terraform.d\plugins\registry.terraform.io\nbo\nbo\0.1.0\windows_amd64`, and the file ends in `.exe`.
 5. On macOS and Linux, make the file runnable: `chmod +x terraform-provider-nbo_v0.1.0`.
 
-If the list route answers 404, this NBO runs without the Docker image (see Running without Docker in the production guide). Build the provider yourself instead. You need Go 1.25.8 or newer. On Linux, for x64:
+If the list route answers 404, this NBO runs without the Docker image (see [Running without Docker](../production.md#running-without-docker)). Build the provider yourself instead. You need Go 1.25.8 or newer. On Linux, for x64:
 
 ```bash
 cd packages/terraform-provider
@@ -209,10 +228,10 @@ A deploy must give a value for every name its environment declares, and no other
    export TF_VAR_nbo_token=$NBO_TOKEN
    ```
 
-6. Run `terraform init`. It should find `nbo/nbo` 0.1.0 locally.
+6. Run `terraform init`. You know it worked when it finds `nbo/nbo` 0.1.0 locally.
 7. Run `terraform plan` and read it: it lists what will be created and changes nothing.
 8. Run `terraform apply` and type `yes`. It sets up the project, adds the variable, waits for the build to deploy, then adds the domain.
-9. Check it: `curl -H "Authorization: Bearer $NBO_TOKEN" http://localhost:8081/projects/summary` shows the project with its build, and `/projects/<id>/domains` its domain.
+9. Check it. You know it worked when `curl -H "Authorization: Bearer $NBO_TOKEN" http://localhost:8081/projects/summary` shows the project with its build, and `/projects/<id>/domains` its domain.
 10. To change something, edit `main.tf` and apply again. Only the difference is changed. To rebuild, change a value in `triggers`.
 11. To remove everything, run `terraform destroy`. The project goes; what it ran in your clouds stays unless you set `delete_cloud_resources = true`.
 
@@ -297,12 +316,18 @@ A variable's id is `<project id>/<name>` for production, and `<project id>/<stag
 
 ## Troubleshooting
 
-**"NBO answered with something that isn't its API".** The `endpoint` has a path (an older NBO's `/api/controlplane`, for example) or points at something other than NBO. Use NBO's own address, such as `http://localhost:8081`. A project may have been created anyway: check `GET /projects` before retrying.
+| What you see                                      | Cause and fix                                                                                                                                                                                                                                             |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "NBO answered with something that isn't its API". | The `endpoint` has a path (an older NBO's `/api/controlplane`, for example) or points at something other than NBO. Use NBO's own address, such as `http://localhost:8081`. A project may have been created anyway: check `GET /projects` before retrying. |
+| "invalid API token".                              | The token is wrong or revoked.                                                                                                                                                                                                                            |
+| "API tokens can't use this route".                | Tokens can't reach cloud connections, the edge or other tokens. Use `nbo-server` on the server for those.                                                                                                                                                 |
+| "no successful deployment" from `nbo_traffic`.    | Add `depends_on = [nbo_deployment.shop]`.                                                                                                                                                                                                                 |
+| Connection refused.                               | The SSH tunnel isn't running.                                                                                                                                                                                                                             |
 
-**"invalid API token".** The token is wrong or revoked.
+## Known limits
 
-**"API tokens can't use this route".** Tokens can't reach cloud connections, the edge or other tokens. Use `nbo-server` on the server for those.
-
-**"no successful deployment" from `nbo_traffic`.** Add `depends_on = [nbo_deployment.shop]`.
-
-**Connection refused.** The SSH tunnel isn't running.
+- The provider isn't on the Terraform Registry yet; you download it from your own NBO or build it (see [Install the provider](#install-the-provider)).
+- `terraform apply` doesn't wait for a domain to become Active, and `records` isn't known until apply, so `for_each` over it fails at plan time (see [An example](#an-example)).
+- Secret variables can't be read back, so a change made through the API isn't noticed, and their values sit in plain text in Terraform's state file; so does `values` (see [How it behaves](#how-it-behaves) and [Keeping values out of NBO](#keeping-values-out-of-nbo)).
+- A cloud added later through the API isn't noticed by `clouds` (see [How it behaves](#how-it-behaves)).
+- Terraform has nothing for cloud connections, the edge, clusters or domain settings; those are `nbo-server` commands (see [What it manages](#what-it-manages)).

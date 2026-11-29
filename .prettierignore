@@ -12,6 +12,7 @@ fixtures/*/next-env.d.ts
 fixtures
 cluster.yaml
 **/pnpm-lock.yaml
+**/package-lock.json
 packages/edge-rs/target
 **/*.go
 **/*.rs

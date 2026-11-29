@@ -1,8 +1,21 @@
 # Linking to a hosted dashboard
 
-NBO has no web interface of its own. If you would rather click than call an API, a hosted dashboard (a separate product, run by someone else) can drive your NBO server for you. This chapter explains what that link is, what it lets the dashboard do, what it can never do, and what happens when it breaks. You never have to link: an NBO that is never linked works exactly as the rest of this manual says.
+NBO has no web interface of its own. If you would rather click than call an API, a hosted dashboard (a separate product, run by someone else) can drive your NBO server for you. This chapter explains what that link is, how to make it, what it lets the dashboard do, what it can never do, the journal, unlinking and what happens when it breaks. It is for the person who runs the NBO server, called the **core** in the dashboard and in the link's messages. You never have to link: an NBO that is never linked works exactly as the rest of this manual says.
 
 > **Not tried for real yet.** Linking has run only on a local computer with a local kind cluster and a test link server. No real hosted dashboard, and no server on the internet, has been linked.
+
+**On this page**
+
+- [What linking is](#what-linking-is)
+- [Linking](#linking)
+- [What the dashboard can and cannot make NBO do](#what-the-dashboard-can-and-cannot-make-nbo-do)
+- [Member keys and approval](#member-keys-and-approval)
+- [The journal](#the-journal)
+- [Keys change over time](#keys-change-over-time)
+- [Unlinking](#unlinking)
+- [What keeps working when the link is down](#what-keeps-working-when-the-link-is-down)
+- [If it does not work](#if-it-does-not-work)
+- [Known limits](#known-limits)
 
 ## What linking is
 
@@ -17,13 +30,16 @@ Four things are true however the link is set up:
 
 ## Linking
 
-On the server, with the three values the dashboard shows when you add a server:
+1. On the server, with the three values the dashboard shows when you add a server, run:
 
-```
-docker compose exec nbo nbo-server link - --url https://link.example.com --owner-key sha256:...
-```
+   ```
+   docker compose exec nbo nbo-server link - --url https://link.example.com --owner-key sha256:...
+   ```
 
-The `-` makes `nbo-server` read the one-time code from standard input: type the code, press Enter, then Ctrl-D. Prefer this to putting the code after `link` on the command line, because a code on the command line stays in your shell history. The code works once and expires after an hour.
+2. The `-` makes `nbo-server` read the one-time code from standard input: type the code, press Enter, then Ctrl-D. Prefer this to putting the code after `link` on the command line, because a code on the command line stays in your shell history. The code works once and expires after an hour.
+3. Compare the core's key fingerprint with the dashboard (see [Checking the core's key](#checking-the-cores-key)).
+
+You know it worked when `nbo-server link status` shows the team and that the connection is up.
 
 You can instead set `NBO_LINK_ENROLL_URL`, `NBO_LINK_ENROLL_CODE` and `NBO_LINK_OWNER_KEY` before the server starts (see [Server settings](./server-settings.md)); the dashboard's setup command does that for you. Once the server is linked, those three settings are ignored, so leaving them in the env file is harmless.
 
@@ -45,7 +61,7 @@ Every request from the dashboard is one of three kinds, called tiers. The tier o
 
 | Tier | What it covers                                                                                                                                                                                                                                                                                                    | What it needs                                                   |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 0    | Reading: projects, builds and their logs, traffic, domains, variable names, the link's own status                                                                                                                                                                                                                 | A valid request from the dashboard                              |
+| 0    | Reading: projects, builds and their logs, traffic, domains, variable names and plain values, the link's own status                                                                                                                                                                                                | A valid request from the dashboard                              |
 | 1    | Operating: starting a build, checking the repository for new commits now (`POST /projects/{id}/git/poll`), deploying a build you already have, changing traffic, moving between clouds, revalidating pages, checking, moving or removing a domain, removing a pasted certificate, creating ephemeral environments | The same                                                        |
 | 2    | Changing what runs or who can reach it: creating or deleting a project, a git credential, variable values (including a build, deploy or move between clouds that brings its own values), cloud and cluster connections, the edge, custom environments, adding a domain, installing a certificate, member keys     | A signature from a team member's own key (an Admin or an Owner) |
 
@@ -53,7 +69,7 @@ A few more rules hold for every tier:
 
 - **Values with a deploy need approval.** On a server set to "Don't store variable values", each build, deploy or move between clouds brings its variable values with it. Such a request is Tier 2 whenever it carries values at all, even an empty list, because those values become your app's variables. The same request without values stays Tier 1.
 - **Secrets arrive sealed.** Values for variables, git tokens, certificate keys and cloud credentials must be encrypted to your server's own key before they leave the dashboard, so the dashboard's servers never see them in clear text. Each sealed value is also bound to your server and to the exact request and field it was sealed for (for example the variable `FOO` of one project), so it can't be copied into another project's request, another variable or another server. A request that sends one in clear text is refused.
-- **Secrets never go back.** Every answer passes a filter first. Fields such as `value`, `secret`, `token`, `kubeconfig` and `keyPem` are replaced with `[withheld over the link]`, and any secret your server knows is blanked out of text, including in a build log streamed in pieces. To read a revalidation secret, read it on your server.
+- **Secrets never go back.** Every answer passes a filter first. Fields such as `value`, `secret`, `token`, `kubeconfig` and `keyPem` are replaced with `[withheld over the link]`, and any secret your server knows is blanked out of text, including in a build log streamed in pieces. One exception: a plain variable's own `value` (a variable whose view says `secret: false`) passes, so the dashboard can show it, with any other secret your server knows still blanked out of it. Secret variable values, credentials and keys stay withheld. To read a revalidation secret, read it on your server.
 - **A stream the dashboard stops reading stops here too.** When the dashboard stops reading a build log (the page is closed), your server stops sending that stream as well; the build itself keeps running.
 - **Only some `/system` routes.** The link can read the preflight, connections and edge state, and can connect or disconnect a cloud, install the edge, update a cluster's setup and change domains (those changes are Tier 2). It cannot make or read API tokens, download the Terraform provider, or link, unlink or reset keys.
 - **No "run" instruction.** There is no message that runs a command on your server. The dashboard can only ask for routes that exist in the API.
@@ -119,12 +135,6 @@ This takes effect at once. The dashboard's keys, the member keys and any reset c
 
 What stops is the dashboard itself, and anything that needs it. Your server queues nothing for the dashboard that could block work.
 
-## Known gaps
-
-- **The reset command comes from the dashboard's page.** The fingerprint and the `keys reset --key` command under **Lost every browser with a key?** are shown by the dashboard, and the dashboard's page is served by the hosted platform. A fully compromised platform serving its own page could show its own key's fingerprint there. If in doubt, compare the fingerprint with your browser's own key list (Settings → Signing keys) before you run the command.
-- **Some domain changes stay Tier 1, by decision.** Changing a domain's "behind Cloudflare" switch (`PATCH` on a domain), removing a pasted certificate, moving a domain to the edge and removing a domain are operating, not changing what runs: the worst a misused one does is take a domain offline until you put it back. Adding a domain and installing a certificate are Tier 2.
-- **The label on a reset registration is the platform's.** A key registered with a reset code is stored with the member id the platform sends with it. That id is only a label in the key list and the journal: the key's power comes from the code and its fingerprint, not from the label.
-
 ## If it does not work
 
 These are the reasons your server gives when it refuses a request. They show in the journal and in the dashboard.
@@ -148,3 +158,9 @@ These are the reasons your server gives when it refuses a request. They show in 
 | `core is busy` or `too many open streams`                                   | The server runs at most 16 instructions at a time and a limited number of log streams.                                            | Try again in a moment.                                                                                                                  |
 
 If enrollment times out after the dashboard already used the code, trying the same code again answers "used, expired or unknown". Ask the dashboard for a new code. A used code still sitting in `NBO_LINK_ENROLL_CODE` is ignored once the server is linked; on a server that is not linked it prints one line, `control-plane: linking with the code from NBO_LINK_ENROLL_CODE was refused: <reason>`, and the server runs as usual.
+
+## Known limits
+
+- **The reset command comes from the dashboard's page.** The fingerprint and the `keys reset --key` command under **Lost every browser with a key?** are shown by the dashboard, and the dashboard's page is served by the hosted platform. A fully compromised platform serving its own page could show its own key's fingerprint there. If in doubt, compare the fingerprint with your browser's own key list (Settings → Signing keys) before you run the command.
+- **Some domain changes stay Tier 1, by decision.** Changing a domain's "behind Cloudflare" switch (`PATCH` on a domain), removing a pasted certificate, moving a domain to the edge and removing a domain are operating, not changing what runs: the worst a misused one does is take a domain offline until you put it back. Adding a domain and installing a certificate are Tier 2.
+- **The label on a reset registration is the platform's.** A key registered with a reset code is stored with the member id the platform sends with it. That id is only a label in the key list and the journal: the key's power comes from the code and its fingerprint, not from the label.

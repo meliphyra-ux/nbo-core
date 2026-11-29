@@ -1,6 +1,16 @@
 # Traffic and moving clouds
 
-A project can run on one cloud or on several (Cloud Run, AWS Lambda, and any Kubernetes cluster you connected). Visitors never choose: they use the project's own address, and NBO's **edge** decides, request by request, which cloud answers. This chapter shows how to change that split, how to move a site from one cloud to another without downtime, and how the edge does it. The last section, [How it works](#how-it-works), is for readers who want the machinery.
+A project can run on one cloud or on several (Cloud Run, AWS Lambda, and any Kubernetes cluster you connected). Visitors never choose: they use the project's own address, and NBO's **edge** decides, request by request, which cloud answers. This chapter shows how to change that split, how to move a site from one cloud to another without downtime, and how the edge does it. The sections up to Known limits are for anyone who runs projects on more than one cloud; the last section, [How it works](#how-it-works), is for readers who want the machinery.
+
+**On this page**
+
+- [Why NBO has its own edge](#why-nbo-has-its-own-edge)
+- [Changing the split by hand](#changing-the-split-by-hand)
+- [Which build is production](#which-build-is-production)
+- [Moving to another cloud: transfers](#moving-to-another-cloud-transfers)
+- [Splitting across many clouds](#splitting-across-many-clouds)
+- [Known limits](#known-limits)
+- [How it works](#how-it-works)
 
 ## Why NBO has its own edge
 
@@ -16,7 +26,7 @@ A **split** is the share of visitors each cloud gets, written as percentages tha
 
 1. Read the project's clouds and their split: `GET /projects/{id}/traffic`. Each cloud has an `id`.
 2. Send the new split: `PUT /projects/{id}/traffic` with `{ "weights": { "<cloud id>": 90, "<cloud id>": 10 } }`. On the server: `nbo-server api PUT /projects/<id>/traffic --body-stdin`.
-3. Read it again. `edgeInSync: true` means the edge has the same numbers as NBO. If it is `false`, send the split again, or wait for the next sync (about 45 seconds).
+3. Read it again. You know it worked when it shows `edgeInSync: true`: the edge has the same numbers as NBO. If it is `false`, send the split again, or wait for the next sync (about 45 seconds).
 
 The rules:
 
@@ -50,7 +60,7 @@ NBO then does this; the project summary shows the transfer's `status` at each st
 2. **Building.** It waits for a running build to finish, then deploys the build that is live on the old cloud to the new cloud only. Nothing is rebuilt, and the old cloud is untouched. If the old cloud has no live build, or its stored output was cleaned up, the transfer is refused before it starts.
 3. **Shifting.** Traffic moves in steps of **1%, 10%, 50% and 100%** to the new cloud, with a 20 second pause after each so you can watch. If the edge refuses a step, the weights go back to the previous step and the transfer fails with the error.
 4. **Scheduled jobs (crons)** move to the new cloud and are turned off everywhere else, so they run only on the target.
-5. **Done.** All traffic is on the new cloud. **The old cloud is not removed**: it stays at 0%, so you can move back at once by changing the split. Remove it (`POST /environments/{id}/archive`) when you are sure. Moving back later to a cloud you removed brings back that same cloud entry, with the same id and name, at 0% and with nothing live until it deploys again.
+5. **Done.** You know it worked when the summary shows this step: all traffic is on the new cloud. **The old cloud is not removed**: it stays at 0%, so you can move back at once by changing the split. Remove it (`POST /environments/{id}/archive`) when you are sure. Moving back later to a cloud you removed brings back that same cloud entry, with the same id and name, at 0% and with nothing live until it deploys again.
 
 Stop it at any step (`nbo-server transfer cancel <project id>`, or `POST /projects/{id}/transfer/cancel`) and it ends as `cancelled`, leaving the split wherever it had got to. Adjust the split by hand or start again. If NBO restarts during a transfer, the transfer is marked failed, because its waiting loop didn't survive.
 
@@ -62,13 +72,22 @@ Each cloud keeps its own page cache, so pages cached on the old cloud are not co
 
 A project can run on Cloud Run, AWS Lambda and any number of connected clusters at once. The traffic route lists one row per cloud, named by its `displayName` (the cluster's name, Cloud Run, or AWS Lambda). A transfer to a new cloud takes traffic from every other cloud in proportion to the shares they had when it started.
 
+## Known limits
+
+- A cluster without public entry can't take traffic, and a transfer to it is refused (see [Changing the split by hand](#changing-the-split-by-hand)).
+- A transfer fails if NBO restarts while it runs, because its waiting loop doesn't survive (see [Moving to another cloud: transfers](#moving-to-another-cloud-transfers)).
+- Pages cached on the old cloud are not copied to the new one.
+- Transfers belong to Production; other environments change their split from the API or Terraform.
+- Removing a cloud only stops NBO deploying there; its running service stays until you delete it.
+- A transfer between a real cluster and a real Google project has not run yet (see the note under [Moving to another cloud: transfers](#moving-to-another-cloud-transfers)).
+
 ## How it works
 
 Everything above is done by two programs and a database. The control-plane stores the split, and the edge applies it.
 
 ### The edge program
 
-**Package:** `packages/edge` (Node). A Rust edition, `packages/edge-rs`, speaks the same admin API, route table and headers; you opt in with `NBO_EDGE_IMPL=rust` and Reinstall edge (see [Domains and the public edge](./domains.md#installing-the-edge)). Two servers in one process:
+**Package:** `packages/edge` (Node). A Rust edition, `packages/edge-rs`, speaks the same admin API, route table and headers; you opt in with `NBO_EDGE_IMPL=rust` and `nbo-server edge reinstall` (see [Domains and the public edge](./domains.md#installing-the-edge)). Two servers in one process:
 
 | Server       | Port             | Who calls it           | Code                                  |
 | ------------ | ---------------- | ---------------------- | ------------------------------------- |

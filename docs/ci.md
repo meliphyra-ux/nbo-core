@@ -2,7 +2,20 @@
 
 NBO's checks run in GitLab through `.gitlab-ci.yml`. This page says what runs and when, what it costs, and what you set up once for the Cloud Run check.
 
-Status: the pipeline file and its scripts are written and tested locally (`pnpm test:ci`). No real GitLab run has happened yet, and the Cloud Run job has never run. The harness counts as proven once a real `kubernetes` run and a real `cloudrun` run are both green.
+**Who this is for:** engineers who change the pipeline, read a failed job, or set up the Cloud Run check once.
+
+**Status:** the pipeline file and its scripts are written and tested locally (`pnpm test:ci`). No real GitLab run has happened yet, and the Cloud Run job has never run. The harness counts as proven once a real `kubernetes` run and a real `cloudrun` run are both green.
+
+## Contents
+
+- [The 10 jobs](#the-10-jobs)
+- [Next.js determinism](#nextjs-determinism)
+- [What it costs](#what-it-costs)
+- [Set up Cloud Run checks (once)](#set-up-cloud-run-checks-once)
+- [How the jobs prepare themselves](#how-the-jobs-prepare-themselves)
+- [Reading a failed job](#reading-a-failed-job)
+- [What isn't proven yet](#what-isnt-proven-yet)
+- [Commands](#commands)
 
 ## The 10 jobs
 
@@ -25,7 +38,18 @@ The pipeline uses only committed files. A job never commits, pushes, stashes or 
 
 ## Next.js determinism
 
-Two builds of a Next.js fixture can't always match exactly: pages that print the clock are rendered again on each build, and the partial prerendering resume state carries the time each `"use cache"` entry was made. Inside a container, as on GitLab's runners, Next also makes new draft-mode keys and a new server-actions key on every build; it keeps them in `.next/cache` only outside a container, so the cache never makes them stable in CI. The script therefore gives every build of a run one random `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (a key you set yourself wins), and the draft-mode keys, which Next lets nobody supply, are allowed to differ. `determinism-next` passes when the content ids match, or when the only differences are those build-time renders (prerender seed files in `static.index.json`, `x-nbo-ppr.postponedState` in `prerender.json`) or draft-mode keys (`.next/server/preview-props.json` and the `preview` keys of `.next/prerender-manifest.json` in a function bundle, and the digests they move); it prints `deterministic apart from build-time renders: <fixture>`, the paths, and the draft-mode key files under `Next draft-mode keys (allowed):`. Any other difference fails the pipeline and names every differing path. The rule is the spec's Determinism section (`docs/nbo-spec.md`); `scripts/ci/nbo-diff.mjs --classify` applies it. A fixture with no `.next/cache` yet (a fresh runner) gets one warm-up build first, because builds 1 and 2 must start from the same cache (outside a container that cache also holds the keys); on a failure the log lists the bundle entries that differ.
+Two builds of a Next.js fixture can't always match exactly:
+
+- Pages that print the clock are rendered again on each build, and the partial prerendering resume state carries the time each `"use cache"` entry was made.
+- Inside a container, as on GitLab's runners, Next also makes new draft-mode keys and a new server-actions key on every build; it keeps them in `.next/cache` only outside a container, so the cache never makes them stable in CI. The script therefore gives every build of a run one random `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (a key you set yourself wins), and the draft-mode keys, which Next lets nobody supply, are allowed to differ.
+
+When `determinism-next` passes:
+
+- The content ids match, or the only differences are those build-time renders (prerender seed files in `static.index.json`, `x-nbo-ppr.postponedState` in `prerender.json`) or draft-mode keys (`.next/server/preview-props.json` and the `preview` keys of `.next/prerender-manifest.json` in a function bundle, and the digests they move).
+- It then prints `deterministic apart from build-time renders: <fixture>`, the paths, and the draft-mode key files under `Next draft-mode keys (allowed):`.
+- Any other difference fails the pipeline and names every differing path.
+
+The rule is the spec's Determinism section (`docs/nbo-spec.md`); `scripts/ci/nbo-diff.mjs --classify` applies it. A fixture with no `.next/cache` yet (a fresh runner) gets one warm-up build first, because builds 1 and 2 must start from the same cache (outside a container that cache also holds the keys); on a failure the log lists the bundle entries that differ.
 
 ## What it costs
 
@@ -41,12 +65,16 @@ Google Cloud, per Cloud Run run: five services for about 15 minutes and some ima
 
 ## Set up Cloud Run checks (once)
 
-Skip this and `cloudrun` and `cloudrun-janitor` simply never run.
+**When to do this:** once, when you want the `cloudrun` job to run. Skip this and `cloudrun` and `cloudrun-janitor` simply never run.
+
+**Before you start:** a Google account that can create a project and link billing, `gcloud` signed in, and Maintainer access to the GitLab project's CI/CD settings.
+
+**You know it worked when** the `cloudrun` job you start by hand in step 7 ends with `all checks passed`.
 
 1. Make a new Google Cloud project used only for CI, with billing linked. The cleanup script deletes anything starting with `ci-` in it, so never reuse a project that holds real sites.
 2. In that project, enable the APIs and create the image repository and a service account. Replace `PROJECT` and the region as needed:
 
-   ```
+   ```sh
    gcloud config set project PROJECT
    gcloud services enable run.googleapis.com artifactregistry.googleapis.com iam.googleapis.com
    gcloud artifacts repositories create nbo-ci --repository-format=docker --location=europe-west1
@@ -55,7 +83,7 @@ Skip this and `cloudrun` and `cloudrun-janitor` simply never run.
 
 3. Give the account its three roles. The first two:
 
-   ```
+   ```sh
    SA=nbo-ci@PROJECT.iam.gserviceaccount.com
    gcloud projects add-iam-policy-binding PROJECT --member=serviceAccount:$SA --role=roles/run.admin
    gcloud artifacts repositories add-iam-policy-binding nbo-ci --location=europe-west1 --member=serviceAccount:$SA --role=roles/artifactregistry.repoAdmin
@@ -65,11 +93,16 @@ Skip this and `cloudrun` and `cloudrun-janitor` simply never run.
 
    The third role is `roles/iam.serviceAccountUser` on the project's default compute service account, which is how Cloud Run services get deployed. Find that account with `gcloud iam service-accounts list` (its name looks like `1234567890-compute@developer.gserviceaccount.com`) and run:
 
-   ```
+   ```sh
    gcloud iam service-accounts add-iam-policy-binding 1234567890-compute@developer.gserviceaccount.com --member=serviceAccount:$SA --role=roles/iam.serviceAccountUser
    ```
 
-4. Make a key and download it: `gcloud iam service-accounts keys create nbo-ci-key.json --iam-account=$SA`. Treat the file like a password. Delete your copy after step 5.
+4. Make a key and download it. Treat the file like a password. Delete your copy after step 5.
+
+   ```sh
+   gcloud iam service-accounts keys create nbo-ci-key.json --iam-account=$SA
+   ```
+
 5. In GitLab, open Settings, CI/CD, Variables, and add these four. For each, tick Protect variable (so only protected branches see it). Tick Mask where GitLab allows it.
 
    | Variable             | Type     | Value                                        |
@@ -94,7 +127,10 @@ Skip this and `cloudrun` and `cloudrun-janitor` simply never run.
 
 ## Reading a failed job
 
-The harness prints one line per check and ends with `all checks passed` on success. On failure its last line names the check that stopped it. The two target jobs also keep `harness.log` as an artifact for a day (developers only). Open the job, scroll to the last `FAIL` or `error` line and start there.
+- The harness prints one line per check and ends with `all checks passed` on success.
+- On failure its last line names the check that stopped it.
+- The two target jobs also keep `harness.log` as an artifact for a day (developers only).
+- Open the job, scroll to the last `FAIL` or `error` line and start there.
 
 ## What isn't proven yet
 

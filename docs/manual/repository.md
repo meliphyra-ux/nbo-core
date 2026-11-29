@@ -1,5 +1,7 @@
 # Repository map
 
+This chapter is a map of NBO's source tree: how the monorepo is organised, every top-level folder, every package grouped by its job, and where NBO keeps data on disk. It is for engineers about to change NBO's code; read it before [Running NBO for development](./running.md).
+
 ## How the repository is organised
 
 NBO is a **monorepo**: one Git repository holding many small packages that depend on each other. It uses:
@@ -12,16 +14,16 @@ Every TypeScript package name starts with `@nbo/`. Tests live next to the code i
 
 ## Top-level folders
 
-| Folder                                               | What's in it                                                                                                                                                                                                                                    |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/`                                          | All code. One folder per package; listed below.                                                                                                                                                                                                 |
-| `spec/`                                              | JSON Schemas for every `.nbo/` file, TypeScript types generated from them, `version.json` (the spec version the writer stamps into every build) and `CHANGELOG.md`. The validator uses these. See [Builds](./builds.md#the-output-and-spec-10). |
-| `fixtures/`                                          | Small sample apps used by tests and verify scripts: `static-site`, `react-spa`, `next-app`, `ppr-app`, plus `fixtures/conformance/` (recorded HTTP request/response pairs every deployment must reproduce).                                     |
-| `scripts/`                                           | Shell scripts: `bootstrap-local-k8s.sh` creates the kind cluster; `verify-*.sh` are end-to-end checks, one per feature area.                                                                                                                    |
-| `docs/`                                              | The spec (`nbo-spec.md`), decision records (`adr/`), this manual (`manual/`), `production.md` ([Launch NBO on a server](../production.md)), `ci.md` and the HTML architecture page and API reference in `docs/architecture/`.                   |
-| `Dockerfile`, `compose.yaml`, `compose.public.yaml`  | One image that runs all of NBO, and the Docker Compose files that start it (the second adds the public address with Caddy). See [Launch NBO on a server](../production.md).                                                                     |
-| `.gitlab-ci.yml`                                     | The CI pipeline. See [Tests and code quality](./quality.md).                                                                                                                                                                                    |
-| `eslint.config.mjs`, `.prettierrc.json`, `knip.json` | Lint, formatting and unused-code configuration (see [Tests and code quality](./quality.md)).                                                                                                                                                    |
+| Folder                                               | What's in it                                                                                                                                                                                                                                             |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/`                                          | All code. One folder per package; listed below.                                                                                                                                                                                                          |
+| `spec/`                                              | JSON Schemas for every `.nbo/` file, TypeScript types generated from them, `version.json` (the spec version the writer stamps into every build) and `CHANGELOG.md`. The validator uses these. See [Builds](./builds.md#the-output-and-the-spec-version). |
+| `fixtures/`                                          | Small sample apps used by tests and verify scripts: `static-site`, `react-spa`, `next-app`, `ppr-app`, plus `fixtures/conformance/` (recorded HTTP request/response pairs every deployment must reproduce).                                              |
+| `scripts/`                                           | Shell scripts: `bootstrap-local-k8s.sh` creates the kind cluster; `verify-*.sh` are end-to-end checks, one per feature area.                                                                                                                             |
+| `docs/`                                              | The spec (`nbo-spec.md`), decision records (`adr/`), this manual (`manual/`), `production.md` ([Launch NBO on a server](../production.md)), `ci.md` and the HTML architecture page and API reference in `docs/architecture/`.                            |
+| `Dockerfile`, `compose.yaml`, `compose.public.yaml`  | One image that runs all of NBO, and the Docker Compose files that start it (the second adds the public address with Caddy). See [Launch NBO on a server](../production.md).                                                                              |
+| `.gitlab-ci.yml`                                     | The CI pipeline. See [Tests and code quality](./quality.md).                                                                                                                                                                                             |
+| `eslint.config.mjs`, `.prettierrc.json`, `knip.json` | Lint, formatting and unused-code configuration (see [Tests and code quality](./quality.md)).                                                                                                                                                             |
 
 ## The packages, grouped by job
 

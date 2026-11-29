@@ -1,6 +1,18 @@
 # Tests and code quality
 
-How NBO's code is checked, and what to run before you commit a change.
+This chapter says how NBO's code is checked (tests, end-to-end checks, linting, formatting, unused code, continuous integration) and what to run before you commit a change. It is for anyone changing NBO's code.
+
+**On this page**
+
+- [The checks](#the-checks)
+- [Tests](#tests)
+- [End-to-end checks](#end-to-end-checks)
+- [Linting](#linting)
+- [Formatting](#formatting)
+- [Unused code](#unused-code)
+- [Rules the code must not break](#rules-the-code-must-not-break)
+- [Continuous integration](#continuous-integration)
+- [Before you commit](#before-you-commit)
 
 ## The checks
 
