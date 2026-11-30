@@ -93,13 +93,49 @@ Make one with `POST /projects/{id}/stages`:
 | **label**                    | Free text up to 200 characters that NBO shows and never reads.                                                                                                                                                                                                                                                                                                             |
 | **clouds**                   | Names exactly one cloud.                                                                                                                                                                                                                                                                                                                                                   |
 
-NBO names it `pv-` plus 8 characters and builds nothing yet. The next push to its branch builds it (or `POST /projects/{id}/builds` with its name as `stage`), with **Preview's variables** and `NBO_ENV=preview`. A branch can have only one ephemeral environment at a time, and not the production branch or a custom environment's branch. It takes no custom domains and no traffic split, and like other environments it runs no crons.
+NBO names it `pv-` plus 8 characters and builds nothing yet. The next push to its branch builds it (or `POST /projects/{id}/builds` with its name as `stage`), with **Preview's variables** and `NBO_ENV=preview`. A branch can have only one ephemeral environment at a time, and not the production branch or a custom environment's branch. It takes no custom domains and no traffic split, and like other environments it runs no crons. With a project **preview domain** such as `preview.example.com`, it also answers at `<hostLabel>.preview.example.com` (`previewUrl` in the listing); see [A preview domain for every preview](./domains.md#a-preview-domain-for-every-preview).
 
-**Removal.** Every 10 minutes NBO removes each ephemeral environment whose end time has passed; `DELETE /projects/{id}/stages/{stageId}` removes one now (it answers 202 and works in the background). Removal takes its address off the edge at once, then deletes its certificate and its own app on its cloud, and nothing else: never Production's or another environment's services. The environment stays in the list as `removed` (with `removedAt`) for 7 days, and its builds stay in the history; after that `GET /projects/{id}/stages?all=1` still lists it. If a step fails, it is retried after 10 minutes, then 1 hour, then every 6 hours, and the environment shows `removal-failed` with the reason. `GET /projects/{id}/stages` lists them with `expiresAt`, `label`, `removal` and `removedAt`.
+<!-- fold -->
 
-**Certificates.** Each ephemeral address takes its own Let's Encrypt certificate. NBO orders at most 20 of them per registered domain in any 7 days, so Production and its renewals keep room under Let's Encrypt's weekly limit of 50. One over the limit is served over HTTP with a warning until the week has room.
+### Merge and pull request previews (GitLab and Bitbucket)
 
-**Previews made by an earlier NBO** become ephemeral environments when NBO upgrades. Each keeps its address, its cloud and its builds. Its end time is its last push plus the project's old preview expiry (7 days unless you changed it), and its label is `pr #<number>` or its branch. One whose end time has already passed, or that was waiting to be removed (its pull request closed or its branch deleted), is removed on the first pass after the upgrade. One whose removal had failed keeps its retry count. NBO itself no longer creates previews, reacts to pull requests or removes a preview when its branch is deleted: a remaining preview keeps building pushes to its branch until its end time, and later pushes no longer extend it. The old preview settings and lists stay in the database, unused.
+> **Not tried for real yet.** Ran against recorded GitLab and Bitbucket API answers only.
+
+For a project whose repository is on **gitlab.com** or **bitbucket.org** (over HTTPS or ssh), NBO makes a preview of every open merge request (GitLab) or pull request (Bitbucket) by itself, with no app or webhook:
+
+- Each poll (about every 45 seconds) asks the provider's API for the open ones, following the next page up to 5 pages (100 a page on GitLab, 50 on Bitbucket).
+- Each open one whose branch is in your repository gets an ephemeral environment on that branch (on Production's busiest cloud, 7-day end time renewed while it stays open), built with Preview's variables at every new commit. An ephemeral environment NBO made for that branch from **Deploy** becomes the merge request's; one someone made with a `label` stays theirs.
+- Closing or merging it removes the preview on the next poll, once. Reopening it makes a new one. When the list may be incomplete (5 full pages, or a full last page with no next page), nothing is removed that poll, and NBO logs it at most once an hour.
+- A preview that can't be made (no relay or public entry for its cloud, every address taken, a cloud error) is tried again after one poll, then two, four and so on, up to 30 minutes, per branch; the summary's `note` says which one and why until it is made.
+- When a preview's build ends, NBO posts a commit status named `nbo/preview` (GitLab) or `nbo-preview` (Bitbucket), success or failed, that links to the preview.
+- `GET /projects/{id}/stages` shows each preview's `mergeRequest`: `{ provider, number, url, title }`. The project summary's `mergeRequests` holds `provider`, a `note` when something is wrong, and the `skipped` ones.
+
+**Forks are skipped.** A merge request from another repository (a fork) is never built: its code isn't in your repository, and building it with your repository's credential would hand that credential to someone else's code. It is listed in `mergeRequests.skipped` with the reason.
+
+**Token scopes.** NBO calls the API with the project's HTTPS token (the one git uses), in a header only:
+
+| Provider  | To list (previews)                                                                  | To post statuses    |
+| --------- | ----------------------------------------------------------------------------------- | ------------------- |
+| GitLab    | `read_api` (a public project needs no token)                                        | `api`               |
+| Bitbucket | Pull requests: Read (app password with its user name, or an access token as Bearer) | Repositories: Write |
+
+A repository with no token (public, or an ssh deploy key) is listed without one, which works for public projects only. Without the status scope, previews still work and the summary's `note` says why no status shows. NBO logs each refusal at most once an hour per project.
+
+Turn it off per project with `PATCH /projects/{id}/settings` `{ "mergeRequestPreviews": false }` (it is on by default; `project.mergeRequestPreviews` in the summary). Off, NBO makes no API call and no new preview; ones already made stay until their end time. Self-hosted GitLab and Bitbucket Server are not covered yet.
+
+### Removal
+
+Every 10 minutes NBO removes each ephemeral environment whose end time has passed; `DELETE /projects/{id}/stages/{stageId}` removes one now (it answers 202 and works in the background). Removal takes its addresses (its preview-domain host too) off the edge at once, then deletes their certificates and its own app on its cloud, and nothing else: never Production's or another environment's services. The environment stays in the list as `removed` (with `removedAt`) for 7 days, and its builds stay in the history; after that `GET /projects/{id}/stages?all=1` still lists it. If a step fails, it is retried after 10 minutes, then 1 hour, then every 6 hours, and the environment shows `removal-failed` with the reason. `GET /projects/{id}/stages` lists them with `expiresAt`, `label`, `removal`, `removedAt`, `mergeRequest`, `previewUrl` and `previewNote`.
+
+### Certificates for ephemeral addresses
+
+Each ephemeral address takes its own Let's Encrypt certificate. NBO orders at most 20 of them per registered domain in any 7 days, so Production and its renewals keep room under Let's Encrypt's weekly limit of 50. One over the limit is served over HTTP with a warning until the week has room. A preview's host under the project's preview domain takes a certificate of its own, counted the same way under the preview domain.
+
+### Previews made by an earlier NBO
+
+They become ephemeral environments when NBO upgrades. Each keeps its address, its cloud and its builds. Its end time is its last push plus the project's old preview expiry (7 days unless you changed it), and its label is `pr #<number>` or its branch. One whose end time has already passed, or that was waiting to be removed (its pull request closed or its branch deleted), is removed on the first pass after the upgrade. One whose removal had failed keeps its retry count. NBO itself no longer creates previews for GitHub pull requests or removes a preview when its branch is deleted (GitLab and Bitbucket get [their own previews](#merge-and-pull-request-previews-gitlab-and-bitbucket)): a remaining preview keeps building pushes to its branch until its end time, and later pushes no longer extend it. The old preview settings and lists stay in the database, unused.
+
+<!-- /fold -->
 
 ## Deleting a project
 
@@ -134,6 +170,8 @@ Changes apply on the next deploy, as before. A custom environment's required var
 
 Some teams keep their secrets somewhere else, such as Terraform or a vault, and don't want NBO's database to hold any. The workspace setting **Don't store variable values** switches NBO to keeping only names. Turn it on from the server: `nbo-server api PATCH /system/workspace-settings --body-stdin` with `{"storeEnvValues": false, "confirm": "delete values"}`.
 
+<!-- fold -->
+
 ### What changes
 
 - NBO keeps each variable's **name**, its environment and whether it is secret. It no longer keeps any value.
@@ -161,6 +199,10 @@ Turning the setting on touches only NBO's own database. It does not delete or ch
 
 When you turn it on, NBO also hides the old values in stored build logs and error text, then rebuilds the database file (`VACUUM`) with secure deletion on, so old values, edited or deleted earlier, leave the file. Two things remain: the temporary journal files SQLite uses while it does this are **deleted, not overwritten**, so your disk's free blocks may still hold old data until reused; and plain values shorter than 6 characters are not scrubbed from old logs. If a value was a real secret, change it at its source.
 
+<!-- /fold -->
+
+<!-- fold -->
+
 ## Known limits
 
 - Custom and ephemeral environments have only run against fakes and local tests (see the notes under [Adding your own](#adding-your-own) and [Ephemeral environments](#ephemeral-environments)).
@@ -168,6 +210,8 @@ When you turn it on, NBO also hides the old values in stored build logs and erro
 - Environments other than Production have no cloud-to-cloud transfers, crons or Speed Insights (see [What is different from Production](#what-is-different-from-production)).
 - An older NBO won't start on an upgraded database once a variable name exists in two environments or names-only variables were used; roll back by restoring a backup (see [Variables per environment](#variables-per-environment)).
 - With **Don't store variable values**, pushes don't deploy environments that declare names, and the deletion leaves SQLite's journal files and short plain values in old logs (see [What it costs](#what-it-costs) and [Honest limits of the deletion](#honest-limits-of-the-deletion)).
+
+<!-- /fold -->
 
 ## Where to go next
 

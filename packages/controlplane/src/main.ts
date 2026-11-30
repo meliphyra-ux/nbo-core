@@ -232,6 +232,7 @@ export function main(
         gitAuth: v2.gitAuth,
         poller: v2.poller,
         setup: v2.setup,
+        certs: v2.certs,
       },
       stop.signal,
     ),

@@ -38,6 +38,8 @@ export function projectMethods(
         lastWebhookAt: "",
         skipFirstBuild: false,
         keyWaitSince: "",
+        mergeRequestPreviews: true,
+        previewDomain: "",
       };
       // The project and its built-in stages, together.
       db.exec("BEGIN");
@@ -70,7 +72,7 @@ export function projectMethods(
       const current = this.getProject(id);
       const next = { ...current, ...patch };
       db.prepare(
-        "UPDATE projects SET edge_host = ?, polling_enabled = ?, last_seen_sha = ?, setup_status = ?, setup_error = ?, speed_insights = ?, speed_insights_inject = ?, speed_insights_sample = ?, last_webhook_at = ?, skip_first_build = ?, key_wait_since = ? WHERE id = ?",
+        "UPDATE projects SET edge_host = ?, polling_enabled = ?, last_seen_sha = ?, setup_status = ?, setup_error = ?, speed_insights = ?, speed_insights_inject = ?, speed_insights_sample = ?, last_webhook_at = ?, skip_first_build = ?, key_wait_since = ?, merge_request_previews = ?, preview_domain = ? WHERE id = ?",
       ).run(
         next.edgeHost,
         next.pollingEnabled ? 1 : 0,
@@ -83,6 +85,8 @@ export function projectMethods(
         next.lastWebhookAt,
         next.skipFirstBuild ? 1 : 0,
         next.keyWaitSince,
+        next.mergeRequestPreviews ? 1 : 0,
+        next.previewDomain,
         id,
       );
       // A head set here (setup's first read) gets its time, as advanceHead

@@ -69,7 +69,7 @@ export const sealedFields: Readonly<Record<string, readonly { path: string; json
 // bodyKeys: the only body keys the link may send to a route, where the
 // route's own handler would otherwise ignore extra keys.
 export const bodyKeys: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  "POST /projects/{projectID}/builds": ["revision", "stage", "values"],
+  "POST /projects/{projectID}/builds": ["revision", "stage", "branch", "values"],
   "POST /projects/{projectID}/git/poll": [],
 });
 

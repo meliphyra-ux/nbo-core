@@ -59,7 +59,7 @@ export function isUniqueConstraintViolation(err: unknown): boolean {
 }
 
 export const projectColumns =
-  "id, name, created_at, edge_host, polling_enabled, last_seen_sha, setup_status, setup_error, speed_insights, speed_insights_inject, speed_insights_sample, last_webhook_at, skip_first_build, key_wait_since";
+  "id, name, created_at, edge_host, polling_enabled, last_seen_sha, setup_status, setup_error, speed_insights, speed_insights_inject, speed_insights_sample, last_webhook_at, skip_first_build, key_wait_since, merge_request_previews, preview_domain";
 export type ProjectRow = {
   id: string;
   name: string;
@@ -75,6 +75,8 @@ export type ProjectRow = {
   last_webhook_at: string;
   skip_first_build: number;
   key_wait_since: string;
+  merge_request_previews: number;
+  preview_domain: string;
 };
 export function rowToProject(r: ProjectRow): Project {
   return {
@@ -92,6 +94,8 @@ export function rowToProject(r: ProjectRow): Project {
     lastWebhookAt: r.last_webhook_at,
     skipFirstBuild: r.skip_first_build === 1,
     keyWaitSince: r.key_wait_since,
+    mergeRequestPreviews: r.merge_request_previews === 1,
+    previewDomain: r.preview_domain,
   };
 }
 

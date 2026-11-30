@@ -48,7 +48,9 @@ export interface Domain {
   // custom environment's.
   stageId: string;
   host: string;
-  kind: "default" | "custom";
+  // "preview": an ephemeral stage's host under its project's preview domain,
+  // kept by domains/preview-domain.ts alone.
+  kind: "default" | "custom" | "preview";
   status: DomainStatus;
   lastError: string;
   certNotAfter: string;

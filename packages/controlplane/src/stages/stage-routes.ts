@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 // Copyright 2026 Nikita Dovhich
 
-import { ErrDuplicateName, ErrInvalidEnvironmentConfig, ErrNotFound, type Store } from "../store/store.js";
+import {
+  ErrDuplicateName,
+  ErrInvalidEnvironmentConfig,
+  ErrNotFound,
+  type Environment,
+  type Store,
+} from "../store/store.js";
 import { ErrConflict, ErrInvalid } from "../store/errors.js";
 import { cannotTakeTrafficReason } from "../edge/edge-table.js";
 import type { Build, GitConfig } from "../git/git.js";
 import type { Router } from "../http/router.js";
 import { isRecord, writeJSON, writeError, statusForStoreError, errorMessage } from "../http/handlers.js";
-import { parseClouds } from "../deploys/setup.js";
+import { parseClouds, type CloudChoice } from "../deploys/setup.js";
+import { environmentClusterId } from "../clouds/connections.js";
+import { branchNameProblem } from "../git/gitremote.js";
 import { stageUrlFor, domainUrlFor, type V2 } from "../v2.js";
 import { deployAppName } from "../deploys/deploy.js";
 import { liveBuild } from "../builds/artifacts.js";
@@ -22,6 +30,7 @@ import {
 } from "./stages.js";
 import { defaultHostFor, placeholderSuffix, stageHostLabel } from "../domains/hosts.js";
 import { certSecretName } from "../edge/edge-manifests.js";
+import { previewAddress, syncPreviewHosts } from "../domains/preview-domain.js";
 import { forgetPolledStage } from "../git/poller.js";
 import { removeStage } from "./stage-expiry.js";
 import { busiest, environmentSummaries, type EnvironmentSummary } from "../http/v2-routes.js";
@@ -51,6 +60,12 @@ export interface StageView {
   removal: StageRemoval;
   removalError: string;
   removedAt: string;
+  // The merge (pull) request an ephemeral stage previews (git/merge-requests.ts), or null.
+  mergeRequest: Stage["mergeRequest"];
+  // Ephemeral stages under the project's preview domain (domains/preview-domain.ts):
+  // the URL there ("" = none), or why it has none ("" = nothing to say).
+  previewUrl: string;
+  previewNote: string;
 }
 
 // stageViews: every stage of a project, built-ins first. ctx passes what
@@ -106,6 +121,8 @@ export function stageViews(
       removal: stage.removal,
       removalError: stage.removalError,
       removedAt: stage.removedAt,
+      mergeRequest: stage.mergeRequest,
+      ...previewAddress(store, stage, project),
     };
   });
 }
@@ -128,7 +145,7 @@ function fail(err: unknown): Response {
 
 // A failure while adding a stage's clouds: a caller's mistake keeps its own
 // status, anything else (a cloud that would not take the app) is a 502.
-function failAddingClouds(err: unknown): Response {
+export function failAddingClouds(err: unknown): Response {
   if (
     err instanceof ErrDuplicateName ||
     err instanceof ErrInvalidEnvironmentConfig ||
@@ -138,15 +155,6 @@ function failAddingClouds(err: unknown): Response {
   )
     return fail(err);
   return writeError(502, errorMessage(err));
-}
-
-// A branch name that is safe as a git argument and a ref: no whitespace or
-// characters git refuses, no leading "-", no "..".
-function branchProblem(branch: unknown): string | null {
-  if (typeof branch !== "string" || branch === "") return "branch is required";
-  if (branch.length > 250 || branch.startsWith("-") || branch.includes("..") || !/^[^\s~^:?*[\\]+$/.test(branch))
-    return `"${branch}" isn't a branch name git accepts`;
-  return null;
 }
 
 function onlyKeys(body: Record<string, unknown>, allowed: string[]): string | null {
@@ -200,7 +208,7 @@ async function createEphemeral(
 ): Promise<Response> {
   const extra = onlyKeys(body, ["kind", "branch", "hostLabel", "clouds", "expiresAt", "ttlHours", "label"]);
   if (extra) return writeError(400, extra);
-  const badBranch = branchProblem(body.branch);
+  const badBranch = branchNameProblem(body.branch);
   if (badBranch) return writeError(400, badBranch);
   const labelProblem = validateHostLabel(body.hostLabel);
   if (labelProblem) return writeError(400, labelProblem);
@@ -224,44 +232,54 @@ async function createEphemeral(
   const clouds = parseClouds(body.clouds);
   // One cloud, as previews always had: an ephemeral environment has no split to manage.
   if (clouds.length !== 1) return writeError(400, "an ephemeral environment runs on exactly one cloud");
+  try {
+    const stage = await addEphemeralStage(store, v2, projectId, {
+      branch: body.branch as string,
+      hostLabel: body.hostLabel as string,
+      cloud: clouds[0]!,
+      expiresAt,
+      label: (body.label as string | undefined) ?? "",
+    });
+    return writeJSON(stageView(store, v2, stage), 201);
+  } catch (err) {
+    return failAddingClouds(err);
+  }
+}
+
+// addEphemeralStage makes an ephemeral stage on branch at
+// <hostLabel>--<project> with its one cloud, all or nothing. The caller has
+// checked branch and hostLabel; a taken branch or address is an ErrConflict.
+export async function addEphemeralStage(
+  store: Store,
+  v2: V2,
+  projectId: string,
+  input: { branch: string; hostLabel: string; cloud: CloudChoice; expiresAt: string; label: string },
+): Promise<Stage> {
   const project = store.getProject(projectId);
-  const branch = body.branch as string;
-  const hostLabel = body.hostLabel as string;
+  const { branch, hostLabel } = input;
   const label = `${hostLabel}--${project.name}`;
   if (label.length > 63)
-    return writeError(400, `the address label "${label}" is longer than 63 characters; choose a shorter hostLabel`);
+    throw new ErrInvalid(`the address label "${label}" is longer than 63 characters; choose a shorter hostLabel`);
   const taken = branchInUse(store, projectId, branch);
-  if (taken) return writeError(409, `the branch "${branch}" already builds the ${taken} environment`);
-  if (
-    store
-      .listStages(projectId, { includeEphemeral: true })
-      .some((s) => s.kind === "ephemeral" && s.removal === "" && s.branch === branch)
-  ) {
-    return writeError(409, `the branch "${branch}" already has an ephemeral environment`);
-  }
+  if (taken) throw new ErrConflict(`the branch "${branch}" already builds the ${taken} environment`);
+  if (liveEphemeralStage(store, projectId, branch))
+    throw new ErrConflict(`the branch "${branch}" already has an ephemeral environment`);
 
   const settings = store.getServerSettings();
   const { host, needsBaseDomain } = defaultHostFor(label, settings, v2.mode);
-  if (hostInUse(store, host)) return writeError(409, "that address is taken");
+  if (hostInUse(store, host)) throw new ErrConflict("that address is taken");
   const recordDomain =
     v2.mode === "production" && settings.edgeClusterId !== "" && !needsBaseDomain && !host.endsWith(placeholderSuffix);
 
-  const stage = store.createEphemeralStage(projectId, {
-    branch,
-    host,
-    expiresAt,
-    label: (body.label as string | undefined) ?? "",
-  });
+  const stage = store.createEphemeralStage(projectId, { branch, host, expiresAt: input.expiresAt, label: input.label });
   try {
-    for (const cloud of clouds) {
-      const env = await v2.setup.addCloud(projectId, cloud, { stageId: stage.id });
-      const reason = cannotTakeTrafficReason(store, v2.mode, env);
-      if (reason) throw new ErrConflict(`${reason} The ${stage.name} environment can't use it until then.`);
-    }
+    const env = await v2.setup.addCloud(projectId, input.cloud, { stageId: stage.id });
+    const reason = cannotTakeTrafficReason(store, v2.mode, env);
+    if (reason) throw new ErrConflict(`${reason} The ${stage.name} environment can't use it until then.`);
   } catch (err) {
     // All or nothing: nothing has built or deployed yet.
     store.discardEphemeralStage(stage.id);
-    return failAddingClouds(err);
+    throw err;
   }
   if (recordDomain) {
     try {
@@ -272,7 +290,80 @@ async function createEphemeral(
       );
     }
   }
-  return writeJSON(stageView(store, v2, stage), 201);
+  // Its host under the preview domain, if the project has one.
+  syncPreviewHosts(store, projectId);
+  return stage;
+}
+
+// liveEphemeralStage: branch's ephemeral stage that is not removed (or being removed).
+export function liveEphemeralStage(store: Store, projectId: string, branch: string): Stage | undefined {
+  return store
+    .listStages(projectId, { includeEphemeral: true })
+    .find((s) => s.kind === "ephemeral" && s.removal === "" && s.branch === branch);
+}
+
+// stageForBranch: where a build of branch goes: Production for the
+// production branch, else the custom environment on it, else its live
+// ephemeral environment; null when it has none yet.
+export function stageForBranch(store: Store, projectId: string, branch: string): Stage | null {
+  if (store.getGitConfig(projectId).productionBranch === branch) return store.productionStage(projectId);
+  return (
+    store.listStages(projectId).find((s) => s.kind === "custom" && s.branch === branch) ??
+    liveEphemeralStage(store, projectId, branch) ??
+    null
+  );
+}
+
+// branchPreviewTtlHours: a preview made by building a branch lives 7 days
+// (the platform's default for pull request previews).
+const branchPreviewTtlHours = 168;
+
+// addBranchPreview makes branch's ephemeral environment on Production's
+// busiest cloud, at an address label made from the branch name (a -2, -3, …
+// suffix when that address is taken).
+export async function addBranchPreview(store: Store, v2: V2, projectId: string, branch: string): Promise<Stage> {
+  const project = store.getProject(projectId);
+  const top = busiest(store.listEnvironments(projectId));
+  if (!top) throw new ErrConflict(`project ${project.name} has no cloud yet: finish its setup first`);
+  let base = branch
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (base === "") base = "preview";
+  if (!/^[a-z]/.test(base) || base.length === 2) base = `b-${base}`;
+  const room = Math.min(40, 63 - 2 - project.name.length);
+  const fit = (s: string, n: number): string => s.slice(0, n).replace(/-+$/, "");
+  const expiresAt = new Date(v2.now().getTime() + branchPreviewTtlHours * HOUR).toISOString();
+  for (let i = 1; i <= 20; i++) {
+    const suffix = i === 1 ? "" : `-${i}`;
+    let hostLabel = `${fit(base, room - suffix.length)}${suffix}`;
+    if (hostLabel.length === 2) hostLabel = `${hostLabel}x`;
+    try {
+      return await addEphemeralStage(store, v2, projectId, {
+        branch,
+        hostLabel,
+        cloud: cloudChoiceOf(top, v2.mode),
+        expiresAt,
+        label: "",
+      });
+    } catch (err) {
+      if (!(err instanceof ErrConflict && err.message === "that address is taken")) throw err;
+    }
+  }
+  throw new ErrConflict(`every address tried for the branch "${branch}" is taken`);
+}
+
+// cloudChoiceOf: the cloud choice that adds another row like env.
+function cloudChoiceOf(env: Environment, mode: V2["mode"]): CloudChoice {
+  if (env.target === "kubernetes") {
+    const clusterId = environmentClusterId(env.config);
+    return clusterId ? { target: "kubernetes", clusterId } : { target: "kubernetes" };
+  }
+  if (env.target === "lambda") return { target: "lambda" };
+  const cfg = JSON.parse(env.config) as { project?: string; region?: string; arRepo?: string };
+  if (mode !== "production" && cfg.project && cfg.region && cfg.arRepo)
+    return { target: "cloudrun", mode: "manual", project: cfg.project, region: cfg.region, arRepo: cfg.arRepo };
+  return cfg.region ? { target: "cloudrun", mode: "auto", region: cfg.region } : { target: "cloudrun", mode: "auto" };
 }
 
 const removedListedMs = 7 * 24 * 3_600_000;
@@ -312,7 +403,7 @@ export function registerStageRoutes(router: Router, store: Store, v2: V2): void 
       if (typeof body.name !== "string") return writeError(400, "name is required");
       const nameProblem = validateStageName(body.name);
       if (nameProblem) return writeError(400, nameProblem);
-      const badBranch = branchProblem(body.branch);
+      const badBranch = branchNameProblem(body.branch);
       if (badBranch) return writeError(400, badBranch);
       if (body.autoDeploy !== undefined && typeof body.autoDeploy !== "boolean")
         return writeError(400, "autoDeploy must be true or false");
@@ -391,7 +482,7 @@ export function registerStageRoutes(router: Router, store: Store, v2: V2): void 
       if (extra) return writeError(400, extra);
       const patch: { branch?: string; autoDeploy?: boolean } = {};
       if (body.branch !== undefined) {
-        const badBranch = branchProblem(body.branch);
+        const badBranch = branchNameProblem(body.branch);
         if (badBranch) return writeError(400, badBranch);
         const taken = branchInUse(store, projectId, body.branch as string, stage.id);
         if (taken)

@@ -10,6 +10,7 @@ It only applies to **production mode** (`NBO_MODE=production`). In dev mode, pro
 - [Installing the edge](#installing-the-edge)
 - [The default address and the base domain](#the-default-address-and-the-base-domain)
 - [Environment addresses](#environment-addresses)
+- [A preview domain for every preview](#a-preview-domain-for-every-preview)
 - [Adding a domain to a project](#adding-a-domain-to-a-project)
 - [What each status means](#what-each-status-means)
 - [Certificates](#certificates)
@@ -44,6 +45,8 @@ The control-plane keeps the route table up to date. It rebuilds the table from i
 
 Installing works in production mode only. On the server, with [`nbo-server`](../production.md#3-connect-your-clouds):
 
+<!-- steps -->
+
 1. Pick the cluster the edge should run on. It must already be connected (`nbo-server status` lists the clusters and their ids, `kc_...`).
 2. Have an **admin kubeconfig** for that cluster at hand. It is used once and **not stored**. It is needed because installing the edge creates roles and a namespace, which NBO's day-to-day token is deliberately not allowed to do.
 3. Install. This creates Deployment `nbo-edge` (2 copies), a Service of type LoadBalancer on ports 80 and 443, and a ConfigMap and Secrets in `nbo-edge`. **Your cloud provider bills for the load balancer**, which is what `--confirm-billing` says you know:
@@ -52,6 +55,8 @@ Installing works in production mode only. On the server, with [`nbo-server`](../
    docker compose exec -T nbo nbo-server edge install --cluster kc_... \
      --admin-kubeconfig-file - --confirm-billing < admin-kubeconfig.yaml
    ```
+
+<!-- /steps -->
 
 Installing runs as a **background job** with visible steps: updating the cluster setup, building the edge image, pushing it to the cluster's registry, applying it, waiting for the load balancer's address, waiting for the pods, updating the route table. Only one install or reinstall can run at a time (a second one is refused with "An edge install is already running"). `nbo-server edge status --wait` follows the job, checking every 2 seconds, and exits with 1 if it failed. If the control-plane restarts mid-job, the job shows as failed ("interrupted") and you retry it. Because credentials are not stored, retrying an install means running the install command again with them.
 
@@ -71,8 +76,12 @@ Every project has a **default host**. With no base domain set, it is `<name>.<ed
 
 To set one:
 
+<!-- steps -->
+
 1. Create the **wildcard record** at your DNS provider: a record named `*.apps.example.com` pointing at the edge (type A for an IPv4 address, AAAA for IPv6, CNAME for a hostname). A wildcard means every name under it, so you add it once and every project's default host `<name>.apps.example.com` works.
 2. Set it: `nbo-server domains settings --base-domain apps.example.com`. Add `--move-existing` to give every existing project `<name>.apps.example.com` as its default host, keeping the old default as a custom domain so existing links still work (you can remove it later). Without it, existing projects keep their host and only new ones use the base domain. A project whose new name is already taken is skipped and listed in the answer.
+
+<!-- /steps -->
 
 Also set the **Let's Encrypt email** (where Let's Encrypt can warn you about problems): `nbo-server domains settings --acme-email you@example.com`. There is a **staging** switch (`{"acmeDirectory":"staging"}` through `nbo-server api PATCH /system/domains`, as [Launch NBO on a server](../production.md#5-install-the-public-edge) shows): staging certificates are not trusted by browsers but have much higher limits, so use it while testing and switch it off for real sites. A staging certificate stays until it's renewed, and a project's default address can't be removed and re-added, so plan your trial as [Launch NBO on a server](../production.md) describes.
 
@@ -84,11 +93,32 @@ To add your own domain to an environment, send its name as `stage` when you add 
 
 [Ephemeral environments](./environments.md#ephemeral-environments) get addresses the same way: `feature-login--shop.apps.example.com`, covered by the same wildcard record. Each one takes its own certificate, and NBO orders at most 20 new ones for ephemeral addresses in any 7 days so Production keeps room under Let's Encrypt's weekly limit. One over the cap is served over HTTP with a warning until the window has room. Ephemeral environments take no custom domains, and their rows never appear in a project's domain list.
 
+## A preview domain for every preview
+
+A project can also give every preview (every [ephemeral environment](./environments.md#ephemeral-environments), including [merge and pull request previews](./environments.md#merge-and-pull-request-previews-gitlab-and-bitbucket)) an address under a domain of your own, as Vercel's preview domain suffix does. Set the project's **preview domain**, for example `preview.example.com`, and the preview at `feature-login--shop.apps.example.com` also answers at `feature-login.preview.example.com`. The first part is the preview's address label (its `hostLabel`, or the branch's slug for one NBO made).
+
+<!-- steps -->
+
+1. At your DNS provider, add one **wildcard record** named `*.preview.example.com` pointing at the edge: type A for an IPv4 address, AAAA for IPv6, CNAME for a hostname (the same target as your base domain's record).
+2. Set it: `PATCH /projects/{id}/settings` `{ "previewDomain": "preview.example.com" }` (`""` turns it off). The summary shows it as `project.previewDomain`.
+
+<!-- /steps -->
+
+- It must be a lowercase domain name of two parts or more, at most 212 characters (so `<label>.` of up to 41 fits a host name's 253), and not the project's own address or one of its domains (400 otherwise). A host that is still too long (a preview domain set before this limit) is skipped, and the preview's `previewNote` says so.
+- Over the [link](./link.md), a settings change that carries `previewDomain` (clearing included) is **Tier 2**, like adding a domain: it needs a member's signature. The project's other settings keep their tier.
+- It **needs the public edge and a Kubernetes cloud**: on a project that runs only on Cloud Run or only on AWS Lambda, or before the edge is installed, the setting is refused (409) with the reason. Google's Cloud Run domain mappings stay Production only.
+- Each preview's host there is a second address of that preview, routed by the edge to the same cloud. It takes **its own Let's Encrypt certificate**, ordered when DNS points at the edge, inside the same cap as other ephemeral addresses: at most 20 new ones in any 7 days for `preview.example.com`. One over the cap is served over HTTP with a warning until the window has room.
+- `GET /projects/{id}/stages` lists it on each preview as `previewUrl` (http until its certificate is active, then https). Merge and pull request statuses link to it when there is one.
+- Removing a preview removes its host and certificate. Changing the preview domain moves every preview's host to the new name, and clearing it removes them; the change is immediate, and the poll loop (about every 45 seconds) puts back anything missing. A host the poll loop removes loses its certificate too.
+- Two previews never share a name. If the name is already in use (another project with the same preview domain and the same label, or any other domain), the later preview is skipped and its `previewNote` says so; it gets the name on a later pass once the name is free.
+
 ## Adding a domain to a project
 
 A project with [deployment protection](./protection.md) asks for its password on custom domains too.
 
 `GET /projects/{id}/domains` lists the default host and each custom domain. Terraform's `nbo_domain` does the same as the steps below.
+
+<!-- steps -->
 
 1. Add the domain: `POST /projects/{id}/domains` with `{"host": "shop.example.com"}` (and `"stage"` for an environment other than Production). It is lower-cased and must be a plain DNS name: no `*`, no IP address, not already used by another project.
 2. The answer holds the **DNS record** to create at your DNS provider. Create it exactly as given:
@@ -97,6 +127,8 @@ A project with [deployment protection](./protection.md) asks for its password on
    - the edge only has a hostname: a `CNAME` pointing at it. A bare domain like `example.com` (the **apex**) **cannot** use a CNAME in DNS, so NBO gives an `ALIAS` record with a note: use your provider's ALIAS or ANAME record type, or its "CNAME flattening" option. (NBO recognises an apex as a name with two labels, or three ending in `co.uk`, `org.uk`, `com.au`, `co.jp`, `com.br` or `co.nz`. For other multi-part endings it gives a CNAME.)
 3. Wait. NBO checks DNS every minute. The status (in `GET /projects/{id}/domains`) moves forward by itself. `POST /projects/{id}/domains/{domainId}/check` repeats the check immediately (at most once a minute per domain).
 4. You know it worked when the status is **Active**: `https://shop.example.com` works, and becomes the project's address.
+
+<!-- /steps -->
 
 Right after you add a domain it already answers over plain HTTP, so you can test it before the certificate is ready.
 
@@ -129,7 +161,15 @@ The edge also stops trusting a visitor's own `X-Forwarded-Proto` header: it deci
 
 The edge can send traffic to apps on **other clusters** too. Visitors still only reach the edge cluster, so a cluster that is not the edge cluster needs a way in. NBO calls it a **relay**: two small pods, plus a LoadBalancer on port 443, in that cluster's `nbo-edge` namespace. The edge sends the request to the relay over a connection that only trusts a private certificate authority NBO made for that relay, and attaches a secret token. The relay accepts only that token, and only for services in projects' own namespaces (`<app>.nbo-p-<id>.svc.cluster.local:8080`), so it is not an open door into the cluster.
 
-A cluster other than the edge cluster gets one with `nbo-server cluster relay kc_... --confirm-billing`: `--confirm-billing` says you know **your provider bills** the LoadBalancer. It needs no admin credentials and runs as a background job with steps, one at a time per cluster; `nbo-server api GET /system/clusters/kc_.../relay` shows its state. Until it is enabled, deploys to that cluster still succeed, but it **cannot take traffic**: a higher traffic share for it is refused with **"This cluster has no public entry yet…"**, and a transfer to it is refused (a transfer already running stops, with the split left at its last step). If every cloud with traffic is unreachable, the project does not go dark: it serves from its reachable clouds in equal shares. Cloud Run and AWS Lambda need no relay because they already have a public address. A project on Lambda gets its own domains only through the edge: NBO doesn't set up CloudFront or API Gateway, and without an edge adding a domain to it is refused.
+A cluster other than the edge cluster gets one with `nbo-server cluster relay kc_... --confirm-billing`: `--confirm-billing` says you know **your provider bills** the LoadBalancer. It needs no admin credentials and runs as a background job with steps, one at a time per cluster; `nbo-server api GET /system/clusters/kc_.../relay` shows its state.
+
+<!-- fold -->
+
+### Until public entry is on
+
+Until it is enabled, deploys to that cluster still succeed, but it **cannot take traffic**: a higher traffic share for it is refused with **"This cluster has no public entry yet…"**, and a transfer to it is refused (a transfer already running stops, with the split left at its last step). If every cloud with traffic is unreachable, the project does not go dark: it serves from its reachable clouds in equal shares. Cloud Run and AWS Lambda need no relay because they already have a public address. A project on Lambda gets its own domains only through the edge: NBO doesn't set up CloudFront or API Gateway, and without an edge adding a domain to it is refused.
+
+<!-- /fold -->
 
 ## What your app sees as the visitor's address
 
@@ -153,12 +193,18 @@ The switch is for **custom domains only**. The default host and the base domain'
 
 ### Steps
 
+<!-- steps -->
+
 1. Make sure the edge is up to date. You don't need to work this out yourself: if the edge needs reinstalling, NBO refuses the switch with the message "Reinstall the edge first". Then reinstall it with `nbo-server edge reinstall`. An old edge would reject the new route table (the list that tells the edge which host goes where) and stop picking up changes.
 2. Add the domain, then turn on the switch: `PATCH /projects/{id}/domains/{domainId}` with `{"behindCloudflare": true}`.
 3. In Cloudflare, create the record NBO shows, with the orange cloud on (Proxied).
 4. In Cloudflare, open **SSL/TLS** and set the mode to **Full (strict)**. Full (strict) rejects Let's Encrypt staging certificates, so during a staging trial use plain **Full**, or paste an Origin CA certificate.
 5. Keep **Always Use HTTPS** off until the domain is Active, or paste an Origin CA certificate (below), which makes this step unnecessary. Once the domain is Active you can turn Always Use HTTPS on.
 6. Wait. The status moves through "Waiting for DNS", "Issuing certificate" and "Active" as usual. You know it worked when it reads "Active".
+
+<!-- /steps -->
+
+<!-- fold -->
 
 ### How NBO checks the domain
 
@@ -206,6 +252,8 @@ For every other domain the edge deletes `CF-Connecting-IP` and `True-Client-IP`,
 - **Traffic straight to the edge's address isn't blocked.** Anyone who knows the address can skip Cloudflare, and with it your Cloudflare firewall rules.
 - **Moving the edge** to another cluster stays refused while custom domains exist, as without Cloudflare.
 
+<!-- /fold -->
+
 ## Domains without a cluster
 
 A project on Cloud Run can use its own domain with no edge and no cluster. NBO creates a **Cloud Run domain mapping**, Google gives you the DNS records, and Google issues the certificate. A mapping is free.
@@ -222,12 +270,16 @@ You need all of this:
 
 Add the domain with `POST /projects/{id}/domains`. Then:
 
+<!-- steps -->
+
 1. **Verify ownership**, once per root domain. Google only maps a domain for an account that owns it. Open [Google Search Console](https://search.google.com/search-console), verify the root domain (a DNS TXT record), then add the account named in the domain's status as a **verified owner** of that domain: select the domain, open **Verified owners** and choose **Add an owner**. NBO retries every 5 minutes, and the check route tries at once.
 2. **Create the records** listed in the domain's `mappingRecords` at your DNS provider. If the domain has CAA records, allow both `pki.goog` and `letsencrypt.org`. For a subdomain this is usually one `CNAME` to `ghs.googlehosted.com.`.
 
    Each DNS record NBO gives (the edge's `record` and each of `mappingRecords`) has `type`, `name` and `value`, and the same target again as `data`. The hosted dashboard reads `data`, because the link never passes a field named `value`.
 
 3. **Wait.** Google's certificate usually takes about 15 minutes and can take up to 24 hours. The status becomes **Active** when Google reports the mapping ready, and from then on the domain is the project's address (until then it is the cloud's `run.app` one).
+
+<!-- /steps -->
 
 Wildcards aren't supported, and a domain can have at most 64 characters.
 
@@ -237,10 +289,14 @@ After you install the edge, each mapped domain can move with `POST /projects/{id
 
 A move needs the Let's Encrypt email set (`nbo-server domains settings --acme-email`).
 
+<!-- steps -->
+
 1. Send the move. The domain now gives the edge's record. Nothing changes for visitors yet: DNS still points at Google, and the mapping stays.
 2. Change the DNS record to the new one. Remove Google's other records for that name.
 3. NBO sees the change and gets a Let's Encrypt certificate. **HTTPS fails for a few seconds to minutes in between**, because that certificate can only be issued once DNS points at the edge. Plain HTTP keeps working. If the certificate fails, HTTPS stays down until you fix the cause, so watch the status.
 4. When the domain is **Active**, NBO keeps the Cloud Run mapping for 24 more hours, so visitors with an old DNS answer still reach your site. Then it removes it.
+
+<!-- /steps -->
 
 A domain can't move back to Cloud Run. Removing a moved domain also deletes its mapping, so if DNS still points at Google, the site stops working.
 
@@ -272,6 +328,8 @@ While a domain uses a mapping, NBO refuses to remove the Cloud Run cloud from th
 
 More general problems are in [Troubleshooting](./troubleshooting.md).
 
+<!-- fold -->
+
 ## Known limits
 
 - The public edge, relays and certificates have only run against fakes and tests; a real Hetzner install reached the load balancer step only (see [Installing the edge](#installing-the-edge)).
@@ -281,3 +339,5 @@ More general problems are in [Troubleshooting](./troubleshooting.md).
 - The Speed Insights drain token travels in the pod proxy URL and can show up in the API server's audit logs (see [Speed Insights in the cluster](#speed-insights-in-the-cluster)).
 - Behind Cloudflare: Cache Everything isn't supported, deploys don't purge Cloudflare's cache, and traffic straight to the edge's address isn't blocked (see [Limits and Cloudflare settings that cause trouble](#limits-and-cloudflare-settings-that-cause-trouble)).
 - Cloud Run domain mappings are a Google Preview feature: no traffic splits, no Speed Insights, no wildcards, at most 64 characters, and a moved domain can't move back (see [Domains without a cluster](#domains-without-a-cluster)).
+
+<!-- /fold -->

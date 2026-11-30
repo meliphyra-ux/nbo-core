@@ -34,16 +34,16 @@ Compose (step 2) sets production mode for you.
 
 A typical setup is one Linux machine that runs NBO with Docker Compose, plus a place for your sites: a Kubernetes cluster (for example k3s on Hetzner), Cloud Run in a Google project you already have, AWS Lambda in an AWS account, or several of them.
 
-1. Prepare a server: SSH key, Docker and a firewall.
-2. Start NBO with `docker compose up -d`, which pulls the ready-made image.
-3. Connect your clouds with the `nbo-server` command on the server.
-4. Give NBO access to private repositories (a deploy key or a token per project). Public repositories need nothing.
-5. Install the public edge, with Let's Encrypt staging first, and point your domain at it. Skip this if you only use Cloud Run.
-6. Deploy your first project and add its domains.
-7. Team access: API tokens (NBO has no sign-in, members or roles).
-8. Give NBO its own https address, if tokens and webhooks must reach it from outside.
+1. [Prepare a server](#1-prepare-a-server): SSH key, Docker and a firewall.
+2. [Start NBO](#2-start-nbo) with `docker compose up -d`, which pulls the ready-made image.
+3. [Connect your clouds](#3-connect-your-clouds) with the `nbo-server` command on the server.
+4. Give NBO access to [private repositories](#4-private-repositories) (a deploy key or a token per project). Public repositories need nothing.
+5. [Install the public edge](#5-install-the-public-edge), with Let's Encrypt staging first, and point your domain at it. Skip this if you only use Cloud Run.
+6. [Deploy your first project](#6-deploy-your-first-project) and add its domains.
+7. [Team access](#7-team-access): API tokens (NBO has no sign-in, members or roles).
+8. Give NBO [its own https address](#8-reaching-nbo-on-its-own-address), if tokens and webhooks must reach it from outside.
 
-Then set up [backups](#backups-and-restore) and read [Upgrading NBO](#upgrading-nbo) before your first upgrade. To run NBO without Docker, see [Running without Docker](#running-without-docker).
+Each step says how you know it worked; check that before you go on. Then set up [backups](#backups-and-restore) and read [Upgrading NBO](#upgrading-nbo) before your first upgrade. To run NBO without Docker, see [Running without Docker](#running-without-docker).
 
 ## Read this first
 
@@ -117,9 +117,13 @@ curl -fsSL https://get.docker.com | sh
 
 You don't need Homebrew for anything here. It refuses to run as root anyway, with "Don't run this as root!".
 
+<!-- fold -->
+
 ### If you created the server without an SSH key
 
 You don't need to recreate it. These steps are for Hetzner, which emails a root password when a server has no key.
+
+<!-- steps -->
 
 1. Log in once with `ssh root@YOUR_IP`. Hetzner makes you change the password on first login. If you have no email, open the server in the Hetzner Console, go to **Rescue** and choose **Reset root password**.
 2. From your own computer, add your key. In Windows PowerShell:
@@ -129,6 +133,8 @@ You don't need to recreate it. These steps are for Hetzner, which emails a root 
    ```
 
 3. Run `ssh root@YOUR_IP` again. It should no longer ask for the server's password.
+
+<!-- /steps -->
 
 If you can't connect at all, the **Console** button (`>_`) on the server's page logs you in through the browser.
 
@@ -147,6 +153,8 @@ Test-NetConnection YOUR_IP -Port 22
 ```
 
 If `TcpTestSucceeded` is `False` and `PingSucceeded` is `True`, recheck the firewall. If both are `False`, turn off any VPN and try from a phone hotspot. If that works, your own network is blocking port 22.
+
+<!-- /fold -->
 
 ### Close the firewall
 
@@ -250,6 +258,8 @@ ssh -N -L 8081:127.0.0.1:8081 root@YOUR_IP
 ```
 
 It prints nothing, which is normal. Then `http://localhost:8081` reaches NBO. It's important that the address is `localhost` or `127.0.0.1`: NBO refuses anything else without a token.
+
+<!-- choose: Which cloud do you connect? -->
 
 ### Connect Google Cloud without a key (keyless)
 
@@ -447,6 +457,8 @@ Use a token made just for NBO, not your account password. NBO stores it encrypte
 
 > **Not tried for real yet.** A custom registry: the registry settings, the pull secret and the image pushes ran against fake commands, never a real registry.
 
+<!-- /choose -->
+
 ## 4. Private repositories
 
 **When to do this:** when you set up a project whose repository is private. Public repositories need nothing.
@@ -550,6 +562,8 @@ Add `--overwrite` to change a value you've already set. If the install has alrea
 
 Other clusters that run projects need public entry (a relay), which creates another billed load balancer: `docker compose exec nbo nbo-server cluster relay kc_... --confirm-billing`. It runs in the background; `nbo-server api GET /system/clusters/kc_.../relay` shows how far it got. A cluster connected before this version is "out of date" until you run `nbo-server cluster update-setup` for it, as above.
 
+<!-- fold -->
+
 ### Trying the Rust edge
 
 NBO has two builds of the edge: the Node edge, which is the default, and a faster one written in Rust that does the same job (ADR 0005 has the measurements). The Rust edge has passed every automated check, but it has not yet served a real site over HTTPS on a real cluster, so it is opt-in.
@@ -558,13 +572,19 @@ NBO has two builds of the edge: the Node edge, which is the default, and a faste
 
 To try it:
 
+<!-- steps -->
+
 1. Add `NBO_EDGE_IMPL=rust` to `.env` in the NBO folder and run `docker compose up -d`. Without Docker, set it in the control-plane's environment and restart it.
 2. Reinstall the edge: `docker compose exec nbo nbo-server edge reinstall`, then `docker compose exec nbo nbo-server edge status --wait`. The first build of the Rust image compiles the edge inside Docker and takes a few minutes; later reinstalls reuse Docker's cache.
 3. Open one of your sites over HTTPS and check that the page loads and the padlock shows.
 
+<!-- /steps -->
+
 Relays need nothing: they keep running whichever edge they were installed with, and the relay protocol is the same, so a Rust edge works with Node relays and the other way round. Visitors keep their cloud across the switch: both edges pick the same cloud for the same visitor. Two things differ on purpose: compressed answers (gzip, brotli) reach visitors as the app sent them, and browsers can use HTTP/2 on port 443. If a client has trouble with HTTP/2, set `NBO_EDGE_HTTP2=off` on the edge (`kubectl -n nbo-edge set env deployment/nbo-edge NBO_EDGE_HTTP2=off`; a reinstall undoes it).
 
 **To go back,** remove the `NBO_EDGE_IMPL` line (or set it to `ts`), run `docker compose up -d`, and reinstall the edge again (`nbo-server edge reinstall`). Relays need nothing. Routes and certificates live in the cluster, not in the edge, so nothing else changes.
+
+<!-- /fold -->
 
 ### Find the edge's address
 
@@ -749,6 +769,8 @@ Sites keep serving while the control-plane is down, because the edge holds its r
 
 > **Not tried for real yet.** Restoring onto a different server. The backup and restore commands were checked on one machine only (see [Read this first](#read-this-first)).
 
+<!-- steps -->
+
 1. If the old server still runs, stop NBO there first with `docker compose down`, so two copies never manage the same clusters and domains at once.
 2. Prepare the new server as in [step 1](#1-prepare-a-server): SSH key, Docker, firewall.
 3. Clone NBO at the commit you wrote down with the backup, and build the image without starting it:
@@ -778,6 +800,8 @@ Sites keep serving while the control-plane is down, because the edge holds its r
    - Your sites still answer. They never stopped: the edge runs in your cluster, not on this server.
    - If NBO has its own address (step 8), move its DNS A record to the new server's address.
    - If you limited your cluster's API or your Google project to the old server's address, allow the new one.
+
+<!-- /steps -->
 
 To come back to the newest version afterwards, follow [Upgrading NBO](#upgrading-nbo).
 
@@ -811,12 +835,14 @@ To see the release your server runs, use `docker compose exec nbo nbo-server lin
 
 **You know it worked when** `docker compose ps` shows `healthy`, the log ends with NBO listening (step 3), and `nbo-server edge status --wait` finishes after the reinstall (step 4).
 
+<!-- steps -->
+
 1. **Back up both volumes first.** This is what makes a rollback safe. It uses the image you already have, so do it before you rebuild:
 
    ```bash
    cd /opt/nbo
    git rev-parse HEAD     # write this commit down, it is your way back
-   git log -1 --format=%cs   # and its date: the version notes below go by it
+   git log -1 --format=%cs   # and its date: the changelog's dated notes go by it
    docker compose stop
    docker run --rm -v nbo_nbo-data:/data:ro -v nbo_nbo-keys:/keys:ro -v "$PWD":/backup debian:bookworm-slim \
      tar czf /backup/nbo-backup-before-upgrade.tgz --exclude=data/tmp --exclude=data/.pnpm-store -C / data keys
@@ -846,29 +872,13 @@ To see the release your server runs, use `docker compose exec nbo nbo-server lin
 
 4. **Reinstall the edge.** Run `docker compose exec nbo nbo-server edge reinstall`, then `docker compose exec nbo nbo-server edge status --wait`, every time you upgrade. Nothing tells you when the edge is out of date, and an older edge lacks fixes (for example it passes a visitor's `CF-Connecting-IP` through) and can't take the Behind Cloudflare switch. Reinstalling reuses the saved load balancer location and keeps the same address.
 5. **Clean up.** Each upgrade leaves the old image behind (and a build cache, if you build yourself). `docker image prune` and `docker builder prune` remove them.
-6. **Read the notes below** for every version newer than the one you came from, and do what they say once.
+6. **Read the changelog** for every release newer than the one you came from, and do what its "Before you upgrade" says once (see below).
+
+<!-- /steps -->
 
 ### Notes for specific versions
 
-Each note is headed with the date of the version it applies to. If the NBO you upgraded from is that date or newer (the date you noted in step 1 of [Every upgrade](#every-upgrade)), skip it.
-
-**From 2026-11-08: save the Hetzner load balancer location.** NBO now reads the location from your nodes. Keep the `NBO_LB_ANNOTATIONS` line in `.env` until you've done this. Run `nbo-server cluster update-setup <id> --admin-kubeconfig-file -` once per cluster with admin credentials (see [step 5](#5-install-the-public-edge)), so NBO saves the location itself. After that you can remove the `.env` line and run `docker compose up -d`.
-
-**From 2026-11-08: redeploy once for the deployment header and carried files.** A cloud sends `x-nbo-deployment-id` (so Speed Insights credits the exact build) and keeps the previous build's hashed files only from its next real deploy, which builds a new app image. Building again a build that is "already live" skips the image, so push a commit or change a variable. Until then that cloud keeps the older behaviour.
-
-**From 2026-11-08: environments.** The first start upgrades the database: every project gets the Production, Preview and Development environments, and all existing variables, clouds, builds and domains become Production's, so nothing about a running site changes. Each environment address takes its own Let's Encrypt certificate under your base domain, which counts toward the weekly limit.
-
-**From 2026-11-08: the Terraform provider in the image.** The image is about 130 MB bigger, because it carries the Terraform provider for five platforms. Check that the downloads are there with `docker compose exec nbo nbo-server api GET /system/terraform-provider`.
-
-**From 2026-11-09: apps with ISR pages redeploy once to get a cache.** Reinstall the edge before you revalidate pages: an older edge sends `POST /_nbo/revalidate` to one cloud only, so a project on two clouds would refresh just one of them. A Next.js app with pages that have `export const revalidate` runs its own small cache and gets a revalidation secret from its next deploy. A fresh build of the branch (`POST /projects/{id}/builds`) or deploying the live build again is enough: the new secret makes the build count as changed, so it deploys once even when nothing else changed, with a new app image. No commit is needed. Until then its pages are not cached and revalidation answers `401`. The cache is one small pod per app on Kubernetes (about 64 MiB) and one Cloud Run service per app that scales to zero (256 MiB). Sites without ISR pages are not touched. More in [Page cache and revalidation](./manual/cache.md).
-
-**From 2026-11-09: Neutral Build Output spec 1.0.** The first new build of each project that has functions deploys once, because its content id changed. Stored builds keep validating and can still be deployed.
-
-**From 2026-11-12: NBO without the dashboard, sign-in, the GitHub App, previews or Speed Insights storage.** Those features moved to the hosted dashboard. The first start upgrades the database: the settings table is renamed (every value, sealed ones included, is kept, and the key check still covers the stored GitHub and Google secrets), previews become [ephemeral environments](#ephemeral-environments-previews), and the tables of the moved features (members, sessions, invites, sign-in rules, the audit log, the GitHub App's installation and deliveries, preview settings and Speed Insights data) stay in the database, unused and unchanged, for the hosted dashboard's one-time import. NBO prints one line naming them at every start (`this database holds data from features that moved to the hosted dashboard`); it is a notice, not an error. If sign-in was on, read this before you start the new NBO: sign-in no longer protects anything, so a request that reaches NBO's port with no token may do everything, as on an NBO that never had sign-in. Keep the port published on `127.0.0.1` only (the default `compose.yaml` does) and reach NBO through the SSH tunnel; never publish it on a public address. Tokens made for a Viewer or a Developer stop working ([Team access](#7-team-access)).
-
-The API also lost its `/api/controlplane` prefix, which only the dashboard's server added. **If you use Terraform,** change the provider's `endpoint` (or `NBO_ENDPOINT`) to NBO's own address with no path, such as `http://localhost:8081`; with the old path the provider stops with "NBO answered with something that isn't its API". Scripts that call `/api/controlplane/...` need the same change. Projects linked to the old GitHub App keep building, with three changes you will notice: their check runs no longer appear on commits and pull requests (and "Re-run" on an old check does nothing); GitHub's deliveries to the app's `POST /github/webhook` now get `404` and show as failed in the app's settings on GitHub; and so a push builds only when NBO's poll sees it, about 45 seconds later. Nothing is broken. To move such a project to a credential of its own, send `PUT /projects/{id}/git` with its settings and a `credential` (a deploy key, with the repository's SSH address, or a token; see [Private repositories](#4-private-repositories)): that drops the old link. For faster pushes, add the per-project webhook (`POST /projects/{id}/webhooks/github`, signed with the `webhookSecret` that same answer gives) to the repository, then uninstall the old app.
-
-**From 2026-11-20: builds run in containers.** In production mode the build command and the ignored build step now run in a throwaway container started from `NBO_BUILD_IMAGE` (default `node:24-bookworm`, pinned), which the first build pulls (a few hundred MB). The container has Node.js 24, npm, git, python3, make and g++, and pnpm and Yarn work through corepack: a repository's `packageManager` field (for example `"pnpm@10.12.1"`) picks the version, which the build downloads on first use (every build, since nothing is kept between builds). An `NBO_BUILD_IMAGE` of your own needs corepack, or pnpm and Yarn of its own. Each build may use 2 CPUs and 4 GB of memory, and two builds run at once (`NBO_BUILD_CONCURRENCY`); on a server with 8 GB of memory or less, set `NBO_BUILD_CONCURRENCY=1` in `.env`. Builds of different environments of one project now run side by side.
+What changed in each release, and what to do once after updating to it, is in the [changelog](https://github.com/meliphyra-ux/nbo-core/blob/main/CHANGELOG.md), newest first. Read "Before you upgrade" for every release newer than yours. If your server is from before release tags, the first release, `v2026.11.19`, lists the dated notes since 2026-11-08: skip a note if the NBO you came from is that date or newer (the date you noted in step 1 of [Every upgrade](#every-upgrade)).
 
 ### Rolling back
 
@@ -881,6 +891,8 @@ The API also lost its `/api/controlplane` prefix, which only the dashboard's ser
 **To roll back,** restore the backup you took in step 1 of [Every upgrade](#every-upgrade), and then run the older code on it. Running an older NBO on the upgraded database is not supported: once a variable name exists in two environments, or you have turned on names-only variables, the older NBO refuses to start, and even before then it mishandles rows that newer features created (domain rows, and the clouds and builds of custom environments, which it would show as Production's). So the restore is not optional, and anything you changed in NBO after the backup is lost. Builds follow the same rule. An NBO that reads Neutral Build Output spec 1.0 refuses a build written for a newer minor version of the spec, so after a rollback the builds the newer NBO made can't be promoted or deployed. Rebuild them with the older NBO (the restore already brings back the builds it knew). When NBO moved to spec 1.0 final, the first new build of each project that has functions deployed once, because its content id changed; going back does not undo that.
 
 Rolling back from 2026-11-12 or newer to an NBO from before that date also means restoring the backup. The older NBO looks for its settings under their old table name, finds nothing, and runs as if it had none (no base domain, no Let's Encrypt account, no GitHub App). If it then saves a setting, the newer NBO refuses to start later with `this database has settings in both platform_settings and server_settings`, rather than lose that change silently. The fix is the same: restore the backup from before the upgrade.
+
+<!-- steps -->
 
 1. If you are going back to a version older than 2026-11-08 and removed the `NBO_LB_ANNOTATIONS` line from `.env`, put it back, because the older NBO doesn't detect the location itself.
 2. Find the previous commit. Use the one you wrote down in step 1 of Every upgrade, or `git log --oneline -5` or `git reflog`.
@@ -897,6 +909,8 @@ Rolling back from 2026-11-12 or newer to an NBO from before that date also means
 
    Restoring puts the database back as it was before the upgrade, which is what lets the older code start. Anything you changed in NBO since then is lost. To come back to the newest version later, remove the `NBO_IMAGE` line from `.env`, then run `git checkout main && git pull && docker compose pull && docker compose up -d`. If you build the image yourself, run `docker compose -f compose.yaml -f compose.build.yaml up -d --build` after the checkout instead of setting `NBO_IMAGE`. Images exist only for commits made after 2026-11-16; an older commit has to be built this way.
 
+<!-- /steps -->
+
 ## Running without Docker
 
 The same NBO, run directly on the server.
@@ -907,7 +921,7 @@ The same NBO, run directly on the server.
 
 **Before you start:** Node.js 24, pnpm, Git, Docker and kubectl on the server, plus gcloud with its beta component if you use Cloud Run (`gcloud components install beta`). Keep the repository checkout there: installing the edge builds its image from it.
 
-**You know it worked when** NBO listens on `127.0.0.1:8081` and `node packages/controlplane/dist/server-cli.js status` answers; then continue from step 3.
+**You know it worked when** NBO listens on `127.0.0.1:8081` and `node packages/controlplane/dist/server-cli.js status` answers (under systemd, below, `systemctl status nbo-control-plane` also shows it active); then continue from step 3.
 
 ```bash
 git clone <your NBO repository> /opt/nbo

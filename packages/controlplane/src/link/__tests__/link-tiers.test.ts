@@ -37,10 +37,16 @@ const input = (body: unknown, params: Record<string, string> = {}) => ({ body, p
 describe("settingsTier", () => {
   it("is 1 when every key is an operating setting", () => {
     expect(settingsTier(input({ pollingEnabled: false }))).toBe(1);
+    expect(settingsTier(input({ mergeRequestPreviews: false }))).toBe(1);
     expect(settingsTier(input({ speedInsights: true, speedInsightsInject: false, speedInsightsSampleRate: 50 }))).toBe(
       1,
     );
     expect(settingsTier(input({}))).toBe(1);
+  });
+  it("is 2 with a preview domain, like adding a domain", () => {
+    expect(settingsTier(input({ previewDomain: "preview.example.com" }))).toBe(2);
+    expect(settingsTier(input({ previewDomain: "" }))).toBe(2);
+    expect(settingsTier(input({ pollingEnabled: true, previewDomain: "p.example.com" }))).toBe(2);
   });
   it("is 2 for a build setting", () => {
     expect(settingsTier(input({ buildCommand: "x" }))).toBe(2);
@@ -279,7 +285,7 @@ describe("sealedFields and bodyKeys", () => {
     }
   });
   it("list the build route's keys", () => {
-    expect(bodyKeys["POST /projects/{projectID}/builds"]).toEqual(["revision", "stage", "values"]);
+    expect(bodyKeys["POST /projects/{projectID}/builds"]).toEqual(["revision", "stage", "branch", "values"]);
   });
 });
 
@@ -344,5 +350,16 @@ describe("git/poll", () => {
     expect(resolveTier(route, input(undefined))).toBe(1);
     expect(linkTierOf(route, undefined)).toBe(1);
     expect(linkForbiddenField(route, { revision: "x" })).toBe("revision");
+  });
+});
+
+describe("git/branches and a build by branch", () => {
+  it("git/branches is Tier 0 in both tables; a build by branch stays Tier 1 and may name its branch", () => {
+    const route = "GET /projects/{projectID}/git/branches";
+    expect(resolveTier(route, input(undefined))).toBe(0);
+    expect(linkTierOf(route, undefined)).toBe(0);
+    const build = "POST /projects/{projectID}/builds";
+    expect(linkTierOf(build, { branch: "feature/x" })).toBe(1);
+    expect(linkForbiddenField(build, { branch: "feature/x", revision: "abc1234" })).toBeNull();
   });
 });

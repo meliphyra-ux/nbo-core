@@ -136,6 +136,8 @@ With Compose, NBO's data lives on two named volumes and one mounted socket. `com
 
 Without Docker the same files sit where the settings point: the database at `NBO_CONTROL_PLANE_DB`, and the key and the artifacts next to it unless you moved them. See [Running without Docker](../production.md#running-without-docker).
 
+<!-- fold -->
+
 ## When NBO refuses to start
 
 The control-plane checks its settings in a fixed order and stops at the first problem, printing one line that starts with `control-plane:` and exiting with status 1. With Compose, read it with `docker compose logs nbo`. Find the line below, fix the setting, and start it again.
@@ -163,3 +165,5 @@ The edge has its own refusals, printed with the prefix `edge:` and exit status 1
 - `edge: NBO_EDGE_CLUSTER_PORTS must be 3 comma-separated ports`, or a bad port in `NBO_EDGE_ADDR` or `NBO_EDGE_ADMIN_ADDR`: a hand-edited setting; undo the edit.
 
 When the edge install itself stops with `NBO_EDGE_IMPL must be "ts" (the default) or "rust", not "<value>"`, the control-plane started fine and only the install refused; fix the value and run `nbo-server edge reinstall`.
+
+<!-- /fold -->

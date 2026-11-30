@@ -61,7 +61,7 @@ export function createBuildQueue(
   store: Store,
   runner: { runBuild(buildId: string): Promise<void> },
   supplied: SuppliedValues,
-  opts?: { concurrency?: number },
+  opts?: { concurrency?: number; onJobDone?: (jobId: string) => void },
 ): BuildQueue {
   const concurrency = opts?.concurrency ?? defaultConcurrency;
   // The running jobs, keyed by project and stage.
@@ -94,6 +94,7 @@ export function createBuildQueue(
           }
         } finally {
           supplied.drop(next.id);
+          opts?.onJobDone?.(next.id);
         }
       })();
       running.set(key, { projectId: next.projectId, done });

@@ -195,7 +195,15 @@ describe("migrate: stages", () => {
     const after = dumpTables(path, ["projects", "environments", "deployments"]);
     expect(
       (after.projects as Record<string, unknown>[]).map(
-        ({ last_webhook_at: _w, last_seen_at: _a, skip_first_build: _s, key_wait_since: _k, ...rest }) => rest,
+        ({
+          last_webhook_at: _w,
+          last_seen_at: _a,
+          skip_first_build: _s,
+          key_wait_since: _k,
+          merge_request_previews: _m,
+          preview_domain: _p,
+          ...rest
+        }) => rest,
       ),
     ).toEqual(before.projects);
     expect(after.deployments).toEqual(before.deployments);

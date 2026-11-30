@@ -32,6 +32,13 @@ describe("link tiers", () => {
     expect(linkTierOf(r, { pollingEnabled: true, buildCommand: "x" })).toBe(2);
     for (const b of [null, [], "x", 3]) expect(linkTierOf(r, b)).toBe(2);
   });
+  it("setting a preview domain is Tier 2, like adding a domain; other settings keep their tier", () => {
+    const r = "PATCH /projects/{projectID}/settings";
+    expect(linkTierOf(r, { previewDomain: "preview.example.com" })).toBe(2);
+    expect(linkTierOf(r, { previewDomain: "" })).toBe(2);
+    expect(linkTierOf(r, { mergeRequestPreviews: false })).toBe(1);
+    expect(linkTierOf(r, { pollingEnabled: true, previewDomain: "p.example.com" })).toBe(2);
+  });
   it("withoutKey: a values key, even null, is 2", () => {
     const r = "POST /projects/{projectID}/builds";
     expect(linkTierOf(r, { revision: "main" })).toBe(1);

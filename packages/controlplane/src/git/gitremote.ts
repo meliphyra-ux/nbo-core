@@ -100,3 +100,32 @@ export async function lsRemoteHeads(repo: string, options?: GitRemoteOptions): P
   });
   return parseLsRemoteHeads(out);
 }
+
+// branchNameProblem: why name isn't a branch git accepts, or null. The rules
+// of `git check-ref-format` for refs/heads/<name>, in code (no git call), plus
+// no leading "-" so a name can never be read as a git option.
+export function branchNameProblem(name: unknown): string | null {
+  if (typeof name !== "string" || name === "") return "branch is required";
+  const bad =
+    name.length > 250 ||
+    name.startsWith("-") ||
+    name === "@" ||
+    name.includes("..") ||
+    name.includes("@{") ||
+    name.includes("//") ||
+    // control characters, space, DEL and ~ ^ : ? * [ \
+    /[\u0000- \u007f~^:?*[\\]/.test(name) ||
+    name.startsWith("/") ||
+    name.endsWith("/") ||
+    name.endsWith(".") ||
+    name.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"));
+  return bad ? `${JSON.stringify(name)} isn't a branch name git accepts` : null;
+}
+
+// resolveShortSha: the one commit among the heads whose sha starts with
+// prefix, or null when none or several do (core can't see history without a
+// clone, so a commit not at a head needs its full sha).
+export function resolveShortSha(prefix: string, heads: Map<string, string>): string | null {
+  const found = new Set([...heads.values()].filter((sha) => sha.startsWith(prefix)));
+  return found.size === 1 ? [...found][0]! : null;
+}

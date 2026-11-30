@@ -28,6 +28,10 @@ const addedColumns: Record<string, [string, string][]> = {
     // When the push (or poll, or manual build) that set last_seen_sha
     // happened, in ms (0 = unknown); see advanceHead in git-heads.ts.
     ["last_seen_at", "INTEGER NOT NULL DEFAULT 0"],
+    // GitLab merge request / Bitbucket pull request previews (git/merge-requests.ts): on by default.
+    ["merge_request_previews", "INTEGER NOT NULL DEFAULT 1"],
+    // The preview domain (domains/preview-domain.ts): "" = none.
+    ["preview_domain", "TEXT NOT NULL DEFAULT ''"],
   ],
   // A reset code names the key it may register ('' = an older code, never usable).
   link_reset_codes: [["key_fingerprint", "TEXT NOT NULL DEFAULT ''"]],

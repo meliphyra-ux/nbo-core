@@ -9,6 +9,9 @@ import { lsRemoteHeads as realLsRemoteHeads, type GitRemoteOptions } from "./git
 import { withGitAuth, type GitAuthFn } from "./git-credentials.js";
 import { lostAccessMessage } from "./github-legacy.js";
 import type { Setup } from "../deploys/setup.js";
+import type { MergeRequestPreviews } from "./merge-requests.js";
+import { syncPreviewHosts } from "../domains/preview-domain.js";
+import { certSecretName } from "../edge/edge-manifests.js";
 
 // pollerConfig is mutable so tests (and an operator) can change it.
 // Public github.com/gitlab.com webhooks can't reach a loopback-only
@@ -29,6 +32,10 @@ export interface PollDeps {
   poller?: ProjectPoller;
   // setup: finishes projects waiting for a deploy key (V2.setup).
   setup?: Pick<Setup, "checkKey">;
+  // mergeRequests: GitLab/Bitbucket merge request previews, synced each tick after the heads are read.
+  mergeRequests?: MergeRequestPreviews;
+  // certs: deletes the certificate of a preview host the tick removes (V2.certs).
+  certs?: { deleteCert(name: string): Promise<void> };
 }
 
 // missingBranches remembers which branches were already reported as gone, so
@@ -149,6 +156,8 @@ export function createProjectPoller(deps: PollDeps): ProjectPoller {
       const build = deps.queue.enqueue(project.id, head);
       queued.push({ buildId: build.id, stageId: build.stageId, stageName: "production", revision: head });
     }
+    // Merge request previews first, so a new one's head builds in this same pass.
+    await deps.mergeRequests?.sync(project.id, git, heads);
     const stages = deps.store.listStages(project.id, { includeEphemeral: true });
     const customBranches = new Set(stages.filter((s) => s.kind === "custom").map((s) => s.branch));
     for (const stage of stages) {
@@ -205,7 +214,16 @@ export function createProjectPoller(deps: PollDeps): ProjectPoller {
 // has lost.
 export async function pollOnce(deps: PollDeps): Promise<void> {
   const poller = deps.poller ?? createProjectPoller(deps);
+  const removedHosts: string[] = [];
   for (const project of deps.store.listProjects()) {
+    // Previews' hosts under the preview domain; the reconcile below routes them.
+    try {
+      removedHosts.push(...syncPreviewHosts(deps.store, project.id).removed);
+    } catch (err) {
+      console.error(
+        `control-plane: preview domain hosts of ${project.name}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
     // A project waiting for its deploy key is read (and times out) whether or not it deploys automatically.
     if (project.setupStatus !== "waiting-for-key" && (!project.pollingEnabled || project.setupStatus !== "ready"))
       continue;
@@ -230,6 +248,16 @@ export async function pollOnce(deps: PollDeps): Promise<void> {
     lostAccessLogged.delete(project.id);
   }
   await deps.edgeSync.reconcile();
+  // After the edge stops routing them, as the settings route does.
+  for (const host of removedHosts) {
+    try {
+      await deps.certs?.deleteCert(certSecretName(host));
+    } catch (err) {
+      console.error(
+        `control-plane: ${host} removed, but deleting its certificate Secret failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
 }
 
 export async function runPoller(deps: PollDeps, signal: AbortSignal): Promise<void> {

@@ -47,6 +47,8 @@ Commands are written for a server in production mode first: NBO in Docker Compos
 
 The control-plane checks its settings in a fixed order, prints one line that starts with `control-plane:`, and exits. With Compose read it with `docker compose logs nbo`; without Docker it is in the terminal. The full list, with what each line means, is [When NBO refuses to start](./server-settings.md#when-nbo-refuses-to-start). The common ones:
 
+<!-- fold -->
+
 ### "NBO_MODE must be" …
 
 `NBO_MODE` has a typo. It is `dev` or `production`; empty counts as `dev`. Fix it in `.env` or the environment ([Server settings](./server-settings.md#compose-env-file)).
@@ -69,7 +71,7 @@ An older NBO (from before 2026-11-12) was started on this database after the upg
 
 ### "this database holds data from features that moved to the hosted dashboard"
 
-Not an error: NBO starts. The database comes from an NBO that had sign-in, the GitHub App, previews or Speed Insights. Those tables are kept, unused, for the hosted dashboard's import. See the 2026-11-12 note in [Upgrading NBO](../production.md#notes-for-specific-versions).
+Not an error: NBO starts. The database comes from an NBO that had sign-in, the GitHub App, previews or Speed Insights. Those tables are kept, unused, for the hosted dashboard's import. See the 2026-11-12 note under `v2026.11.19` in the changelog ([Upgrading NBO](../production.md#notes-for-specific-versions) links it).
 
 ### "NBO_PUBLIC_URL must be an https:// address"
 
@@ -79,7 +81,11 @@ Not an error: NBO starts. The database comes from an NBO that had sign-in, the G
 
 An entry in `NBO_LB_ANNOTATIONS` is not `key=value`. The bad entry is named in the message. The setting is optional ([Hetzner load balancer location](../production.md#5-install-the-public-edge)).
 
+<!-- /fold -->
+
 ## Docker Compose
+
+<!-- fold -->
 
 ### Port 8081 is already allocated
 
@@ -105,9 +111,13 @@ Docker is not running, or your user may not use it. Start Docker; on Linux add y
 
 Read `docker compose logs nbo`. The last line that starts with `control-plane:` is the reason; look it up in [NBO won't start](#nbo-wont-start).
 
+<!-- /fold -->
+
 ## API tokens and access
 
 NBO has no sign-in, members or roles. Without a token, NBO answers only requests made on the server itself (through the SSH tunnel); with a token, it answers from anywhere that can reach it.
+
+<!-- fold -->
 
 ### "invalid API token"
 
@@ -129,7 +139,11 @@ NBO has no sign-in, members or roles. Without a token, NBO answers only requests
 
 `403`. `NBO_PUBLIC_URL` is set and the request came through that address without a token. On its public address NBO accepts only requests with an API token and the per-project push webhooks. Send a token, or use the SSH tunnel.
 
+<!-- /fold -->
+
 ## Reaching the API
+
+<!-- fold -->
 
 ### Every request fails to connect
 
@@ -139,7 +153,11 @@ Dev mode: is the control-plane running (`node packages/controlplane/dist/main.js
 
 A `403` from the API is one of the refusals in [API tokens and access](#api-tokens-and-access); the body names which.
 
+<!-- /fold -->
+
 ## Several clusters
+
+<!-- fold -->
 
 ### "has no Kubernetes cluster recorded"
 
@@ -169,7 +187,11 @@ More than one cluster is connected and the request did not say which. Send `clus
 
 Printed by the control-plane at every start when an upgrade could not move the old single connection into `kube_connections`, because the id `kc_default` or the name `default` was already used. Your old credentials are kept but the old cluster is not listed among the connections. Connect it again under another name.
 
+<!-- /fold -->
+
 ## Connections
+
+<!-- fold -->
 
 ### "failing" or "not connected" for Kubernetes or Cloud Run
 
@@ -187,7 +209,11 @@ Dev mode only: `kubectl --context kind-nbo-local get nodes` failed or took more 
 
 Dev mode only: `gcloud` on your computer isn't logged in or has no project. Run `gcloud auth login` and `gcloud config set project <id>`. The status refreshes within 15 seconds.
 
+<!-- /fold -->
+
 ## Setup
+
+<!-- fold -->
 
 ### "gcloud is not ready" / "Docker is not ready"
 
@@ -201,7 +227,11 @@ Your Google account needs permission to enable services and create Artifact Regi
 
 Exactly that. Retry: `nbo-server project retry <id>`.
 
+<!-- /fold -->
+
 ## Builds
+
+<!-- fold -->
 
 ### `git clone` fails
 
@@ -260,7 +290,11 @@ The log passed 256 KiB; later output was cut. The build itself still ran.
 
 The control-plane restarted during the build. Start it again: `POST /projects/{id}/builds`.
 
+<!-- /fold -->
+
 ## Deploys
+
+<!-- fold -->
 
 ### "refusing to deploy an invalid build: …"
 
@@ -306,7 +340,11 @@ Dev mode: `kubectl --context kind-nbo-local get pods`; `ImagePullBackOff` there 
 
 The cloud has the new version, but the edge didn't get the split. Usually the edge isn't running: `kubectl -n nbo-edge get pods` on the edge's cluster, and `nbo-server edge reinstall` if it is gone. The next poller tick (≤ 45 s) re-sends everything. Dev mode: start the edge.
 
+<!-- /fold -->
+
 ## Visiting the site
+
+<!-- fold -->
 
 ### "edge: no target registered for host …" (404)
 
@@ -333,7 +371,11 @@ The app's own server couldn't reach one of its functions. Kubernetes: `kubectl -
 
 You tried to deploy a stored build. "Damaged" means the saved `.nbo/` failed validation or no longer matches the content id recorded for the build, so NBO refuses to deploy it. "Cleaned up" means retention already deleted it. Either way, redeploy the commit (build it again) and deploy the new build.
 
+<!-- /fold -->
+
 ## Traffic
+
+<!-- fold -->
 
 ### "a transfer is moving traffic right now" … "stop it before setting a split by hand" (409)
 
@@ -347,9 +389,13 @@ This environment has never deployed successfully (a cloud that did once can take
 
 The transfer's error (in the project summary) names the reason. A transfer needs a live build with stored output on the cloud you move from; if that build's output was cleaned up, redeploy it there first, then transfer. Traffic stays at the last step that worked. The usual cause is the build failing on the new cloud; open the build log.
 
+<!-- /fold -->
+
 ## Speed Insights
 
 NBO core collects the numbers but keeps and shows none: a product built on it supplies the storage and the charts (see [The control-plane](./control-plane.md)). The steps below check the collecting side.
+
+<!-- fold -->
 
 ### No numbers anywhere
 
@@ -374,7 +420,11 @@ The edge puts the tag before the **first** `</head>` it sees as text, even one i
 
 Saving a split, a transfer step or the Speed Insights switch seems to work, but the edge keeps the old split (and `GET /projects/{id}/traffic` may say `edgeInSync: false`). The edge is older than the control-plane: it refuses any `PUT /targets/{host}` body with fields it doesn't know (`id`, `insights`) with a 400, so the **whole** update is rejected, backends and weights included, not just the Speed Insights part. Upgrade the edge first and restart it; the control-plane then re-pushes everything.
 
+<!-- /fold -->
+
 ## Domains and the public edge
+
+<!-- fold -->
 
 ### "edge: NBO_EDGE_DRAIN_TOKEN is required"
 
@@ -386,7 +436,11 @@ Without an edge, a custom domain on Cloud Run goes through a Cloud Run domain ma
 
 [Domains and the public edge](./domains.md) covers install failures, "Waiting for DNS", certificate errors (CAA, port 80, rate limits), "Cluster setup is out of date", "This cluster has no public entry yet", and the messages and warnings for domains behind Cloudflare.
 
+<!-- /fold -->
+
 ## Git and pushes
+
+<!-- fold -->
 
 ### The first look at a repository with a deploy key fails
 
@@ -410,9 +464,13 @@ A project linked to an older NBO's own GitHub App builds on the poll only: the a
 
 No cloud of that environment had automatic deploys on. Turn it on (`PATCH /environments/{id}` with `{"autoDeploy": true}`), or deploy the build yourself (`POST /builds/{id}/deploy`).
 
+<!-- /fold -->
+
 ## Ephemeral and other environments
 
 The full story is in [Environments](./environments.md), including [Ephemeral environments](./environments.md#ephemeral-environments).
+
+<!-- fold -->
 
 ### "Waiting: NBO's weekly limit for ephemeral environments' certificates is reached"
 
@@ -425,6 +483,17 @@ Check in order:
 1. The environment is still running: `GET /projects/{id}/stages` shows it with `removal` empty. Once its removal starts it takes no builds.
 2. The push was to exactly its branch, and that branch is not the production branch or a custom environment's (those build only their own environment).
 3. NBO hears about the push: the project has its own webhook, or its polling is on.
+
+### No preview for a GitLab merge request or Bitbucket pull request, or no status on it
+
+The project summary's `mergeRequests.note` says what the provider answered ([Merge and pull request previews](./environments.md#merge-and-pull-request-previews-gitlab-and-bitbucket)). Check in order:
+
+1. "didn't list ... without a token": the repository is private and the project has no HTTPS token. Give one with `PUT /projects/{id}/git` (`credential: { kind: "token", ... }`).
+2. "refused to list ... needs the `read_api` scope" (GitLab) or "Pull requests: Read" (Bitbucket): the token can clone but not read the API. Make a token with that scope too.
+3. "refused the commit status": previews work, but posting statuses needs GitLab's `api` scope or Bitbucket's Repositories: Write.
+4. It is in `mergeRequests.skipped`: it comes from a fork, which NBO never builds.
+5. Its branch is the production branch or a custom environment's: that environment builds it instead.
+6. `project.mergeRequestPreviews` is `false`, or polling is off.
 
 ### "ephemeral environment removed"
 
@@ -442,9 +511,13 @@ The full message names an address (`the address "..." is already in use`) or a d
 
 Environment and new project names can't hold two hyphens in a row, because `--` separates the environment from the project in `<environment>--<project>` addresses. Use a single hyphen ([Adding your own](./environments.md#adding-your-own)).
 
+<!-- /fold -->
+
 ## Page cache
 
 Revalidation answers and what to do are in the table [If it does not work](./cache.md#if-it-does-not-work). The messages:
+
+<!-- fold -->
 
 ### "Nothing in this environment uses ISR yet"
 
@@ -462,7 +535,11 @@ Revalidation answers and what to do are in the table [If it does not work](./cac
 
 Usually a browser or CDN cache in front of NBO, or the call went to another address or environment. See the last row of [If it does not work](./cache.md#if-it-does-not-work).
 
+<!-- /fold -->
+
 ## Upgrades and rolling back
+
+<!-- fold -->
 
 ### "built for NBO spec" …
 
@@ -478,13 +555,17 @@ Running older code on the upgraded database is not supported: it refuses to star
 
 ### A feature is missing after an upgrade
 
-Some upgrades need an action after the new version runs, for example reinstalling the edge or updating a cluster's setup. [Notes for specific versions](../production.md#notes-for-specific-versions) lists them by date.
+Some upgrades need an action after the new version runs, for example reinstalling the edge or updating a cluster's setup. Each release's "Before you upgrade" in the changelog lists them ([Notes for specific versions](../production.md#notes-for-specific-versions) links it).
 
 ### Restoring from a backup fails
 
 Restore both volumes from the same backup, then run the check in [Check a backup](../production.md#check-a-backup).
 
+<!-- /fold -->
+
 ## Rust edge
+
+<!-- fold -->
 
 ### "NBO_EDGE_IMPL must be"
 
@@ -497,6 +578,8 @@ The cluster's load balancer has no address yet. On Hetzner the usual cause is a 
 ### A browser or client fails over HTTP/2 on the Rust edge
 
 The Rust edge offers HTTP/2 to visitors on port 443; the Node edge doesn't. If a client misbehaves with it (stalls, protocol errors), turn it off on the edge's cluster: `kubectl -n nbo-edge set env deployment/nbo-edge NBO_EDGE_HTTP2=off`. A reinstall of the edge undoes it. See [Trying the Rust edge](../production.md#trying-the-rust-edge) and [Server settings](./server-settings.md).
+
+<!-- /fold -->
 
 ## Chapters with their own troubleshooting
 

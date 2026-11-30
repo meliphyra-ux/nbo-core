@@ -25,6 +25,8 @@ addresses (a Cloud Run service's `*.run.app` address and the Kubernetes Service)
 
 To turn it on:
 
+<!-- steps -->
+
 1. Send `PUT /projects/{id}/protection` with a body such as `{ "mode": "previews", "password": "…" }`, or use the
    hosted dashboard under Project → Settings → Deployment protection. The password must be 8 to 256 characters.
 2. Read it back with `GET /projects/{id}/protection`. It answers the setting and whether a password is set, never the
@@ -32,6 +34,8 @@ To turn it on:
    Turning protection on needs a password the first time; after that, a body
    without `password` keeps the stored one, and **Off** keeps it too, so turning protection on again needs no new password.
    Through the link, changing the setting is Tier 2 and the password is sealed in the browser.
+
+<!-- /steps -->
 
 ## What a visitor sees
 

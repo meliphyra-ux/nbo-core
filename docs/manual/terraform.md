@@ -61,11 +61,15 @@ Don't put NBO behind a VPN or a reverse proxy of your own: requests without a to
 
 The provider isn't on the Terraform Registry yet, so you download it from your own NBO and put it where Terraform looks for local providers.
 
+<!-- steps -->
+
 1. Open the SSH tunnel (above). The download routes need no token from your own computer through the tunnel, and refuse tokens.
 2. Pick your platform: `windows_amd64`, `darwin_arm64` (a Mac with an Apple chip), `darwin_amd64` (an Intel Mac), `linux_amd64` or `linux_arm64`. On a Mac, run `uname -m`: arm64 means darwin_arm64, x86_64 means darwin_amd64.
 3. Download it: `curl -o terraform-provider-nbo_v0.1.0 http://localhost:8081/system/terraform-provider/linux_amd64` (with your platform). `curl http://localhost:8081/system/terraform-provider` lists the files with their sha256, which you can compare with `sha256sum` (macOS: `shasum -a 256`) on the downloaded file.
 4. Put it in Terraform's plugins folder. On Linux and macOS that is `~/.terraform.d/plugins/registry.terraform.io/nbo/nbo/0.1.0/<platform>/`, for example `linux_amd64`. On Windows it is `%APPDATA%\terraform.d\plugins\registry.terraform.io\nbo\nbo\0.1.0\windows_amd64`, and the file ends in `.exe`.
 5. On macOS and Linux, make the file runnable: `chmod +x terraform-provider-nbo_v0.1.0`.
+
+<!-- /steps -->
 
 If the list route answers 404, this NBO runs without the Docker image (see [Running without Docker](../production.md#running-without-docker)). Build the provider yourself instead. You need Go 1.25.8 or newer. On Linux, for x64:
 
@@ -217,23 +221,41 @@ A deploy must give a value for every name its environment declares, and no other
 
 ## Your first run, step by step
 
+Two parts: install the provider once per computer, then apply your first file. Each part ends with a check; do it before you go on.
+
+### Part 1: Install the provider
+
+<!-- steps -->
+
 1. Make a token with `nbo-server token create terraform` on the server and copy it.
 2. Open the SSH tunnel from above, and leave it running.
-3. Install the provider as above.
-4. Make an empty folder, save the example as `main.tf`, and change the name, repository and host to yours. Without Cloudflare, delete the `cloudflare` lines and the `cloudflare_dns_record` block, and add the DNS record by hand.
-5. Give Terraform the token without writing it in a file:
+3. Install the provider as in [Install the provider](#install-the-provider).
+
+<!-- /steps -->
+
+**You know it worked when** the file's sha256 matches its line in `curl http://localhost:8081/system/terraform-provider`, and it sits in the plugins folder under `0.1.0/<your platform>/`.
+
+### Part 2: First apply
+
+<!-- steps -->
+
+1. Make an empty folder, save the example as `main.tf`, and change the name, repository and host to yours. Without Cloudflare, delete the `cloudflare` lines and the `cloudflare_dns_record` block, and add the DNS record by hand.
+2. Give Terraform the token without writing it in a file:
 
    ```bash
    export NBO_TOKEN=nbo_...           # Windows PowerShell: $env:NBO_TOKEN = "nbo_..."
    export TF_VAR_nbo_token=$NBO_TOKEN
    ```
 
-6. Run `terraform init`. You know it worked when it finds `nbo/nbo` 0.1.0 locally.
-7. Run `terraform plan` and read it: it lists what will be created and changes nothing.
-8. Run `terraform apply` and type `yes`. It sets up the project, adds the variable, waits for the build to deploy, then adds the domain.
-9. Check it. You know it worked when `curl -H "Authorization: Bearer $NBO_TOKEN" http://localhost:8081/projects/summary` shows the project with its build, and `/projects/<id>/domains` its domain.
-10. To change something, edit `main.tf` and apply again. Only the difference is changed. To rebuild, change a value in `triggers`.
-11. To remove everything, run `terraform destroy`. The project goes; what it ran in your clouds stays unless you set `delete_cloud_resources = true`.
+3. Run `terraform init`. It should find `nbo/nbo` 0.1.0 locally; if it looks for it on the Registry instead, go back to Part 1.
+4. Run `terraform plan` and read it: it lists what will be created and changes nothing.
+5. Run `terraform apply` and type `yes`. It sets up the project, adds the variable, waits for the build to deploy, then adds the domain.
+6. To change something later, edit `main.tf` and apply again. Only the difference is changed. To rebuild, change a value in `triggers`.
+7. To remove everything, run `terraform destroy`. The project goes; what it ran in your clouds stays unless you set `delete_cloud_resources = true`.
+
+<!-- /steps -->
+
+**You know it worked when** `curl -H "Authorization: Bearer $NBO_TOKEN" http://localhost:8081/projects/summary` shows the project with its build, and `/projects/<id>/domains` its domain.
 
 ## How it behaves
 
@@ -324,6 +346,8 @@ A variable's id is `<project id>/<name>` for production, and `<project id>/<stag
 | "no successful deployment" from `nbo_traffic`.    | Add `depends_on = [nbo_deployment.shop]`.                                                                                                                                                                                                                 |
 | Connection refused.                               | The SSH tunnel isn't running.                                                                                                                                                                                                                             |
 
+<!-- fold -->
+
 ## Known limits
 
 - The provider isn't on the Terraform Registry yet; you download it from your own NBO or build it (see [Install the provider](#install-the-provider)).
@@ -331,3 +355,5 @@ A variable's id is `<project id>/<name>` for production, and `<project id>/<stag
 - Secret variables can't be read back, so a change made through the API isn't noticed, and their values sit in plain text in Terraform's state file; so does `values` (see [How it behaves](#how-it-behaves) and [Keeping values out of NBO](#keeping-values-out-of-nbo)).
 - A cloud added later through the API isn't noticed by `clouds` (see [How it behaves](#how-it-behaves)).
 - Terraform has nothing for cloud connections, the edge, clusters or domain settings; those are `nbo-server` commands (see [What it manages](#what-it-manages)).
+
+<!-- /fold -->

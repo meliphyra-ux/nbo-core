@@ -49,6 +49,7 @@ export const routeAccess: Record<string, Access> = {
   "PUT /projects/{projectID}/git": "token",
   "POST /projects/{projectID}/git/deploy-key": "token",
   "POST /projects/{projectID}/git/poll": "token",
+  "GET /projects/{projectID}/git/branches": "token",
   "GET /projects/{projectID}/builds": "token",
   "POST /projects/{projectID}/builds": "token",
   "GET /builds/{buildID}": "token",
@@ -168,9 +169,11 @@ const onlyKeysTier =
 
 // Project settings: polling and Speed Insights are operating; anything else
 // (build command, install command, root, output directory, framework, or a
-// key added later) changes what runs.
+// key added later) changes what runs. previewDomain is left out: setting it
+// is Tier 2, like adding a domain.
 export const settingsTier: TierFn = onlyKeysTier([
   "pollingEnabled",
+  "mergeRequestPreviews",
   "speedInsights",
   "speedInsightsInject",
   "speedInsightsSampleRate",
@@ -243,6 +246,7 @@ export const routeLinkTier: Readonly<Record<string, LinkTier>> = Object.freeze({
   "PUT /projects/{projectID}/git": 2,
   "POST /projects/{projectID}/git/deploy-key": 2,
   "POST /projects/{projectID}/git/poll": 1,
+  "GET /projects/{projectID}/git/branches": 0,
   "GET /projects/{projectID}/builds": 0,
   "POST /projects/{projectID}/builds": suppliedValuesTier,
   "GET /builds/{buildID}": 0,

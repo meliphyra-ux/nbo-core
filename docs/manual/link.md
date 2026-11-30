@@ -30,6 +30,8 @@ Four things are true however the link is set up:
 
 ## Linking
 
+<!-- steps -->
+
 1. On the server, with the three values the dashboard shows when you add a server, run:
 
    ```
@@ -38,6 +40,8 @@ Four things are true however the link is set up:
 
 2. The `-` makes `nbo-server` read the one-time code from standard input: type the code, press Enter, then Ctrl-D. Prefer this to putting the code after `link` on the command line, because a code on the command line stays in your shell history. The code works once and expires after an hour.
 3. Compare the core's key fingerprint with the dashboard (see [Checking the core's key](#checking-the-cores-key)).
+
+<!-- /steps -->
 
 You know it worked when `nbo-server link status` shows the team and that the connection is up.
 
@@ -162,5 +166,5 @@ If enrollment times out after the dashboard already used the code, trying the sa
 ## Known limits
 
 - **The reset command comes from the dashboard's page.** The fingerprint and the `keys reset --key` command under **Lost every browser with a key?** are shown by the dashboard, and the dashboard's page is served by the hosted platform. A fully compromised platform serving its own page could show its own key's fingerprint there. If in doubt, compare the fingerprint with your browser's own key list (Settings → Signing keys) before you run the command.
-- **Some domain changes stay Tier 1, by decision.** Changing a domain's "behind Cloudflare" switch (`PATCH` on a domain), removing a pasted certificate, moving a domain to the edge and removing a domain are operating, not changing what runs: the worst a misused one does is take a domain offline until you put it back. Adding a domain and installing a certificate are Tier 2.
+- **Some domain changes stay Tier 1, by decision.** Changing a domain's "behind Cloudflare" switch (`PATCH` on a domain), removing a pasted certificate, moving a domain to the edge and removing a domain are operating, not changing what runs: the worst a misused one does is take a domain offline until you put it back. Adding a domain, installing a certificate and setting a project's preview domain (`previewDomain` in its settings, clearing included) are Tier 2.
 - **The label on a reset registration is the platform's.** A key registered with a reset code is stored with the member id the platform sends with it. That id is only a label in the key list and the journal: the key's power comes from the code and its fingerprint, not from the label.

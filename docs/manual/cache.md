@@ -36,6 +36,8 @@ A new build never shows an old build's pages. Every stored page is filed under t
 
 If the cache is slow or gone, your site still works. A cache that does not answer within 2 seconds counts as "not stored yet", and the page is rendered. Saving a page happens after the visitor has their answer.
 
+<!-- choose: Where do you revalidate from? -->
+
 ## Revalidate from your code
 
 To refresh pages before their time is up, send a request to your own site:
@@ -57,9 +59,13 @@ curl -X POST https://your-site.example/_nbo/revalidate \
 
 A CMS (Contentful, Sanity, WordPress and so on) can call a webhook when someone publishes. Point it at the same address, through your site:
 
-1. Read the environment's secret (see [The revalidation secret](#the-revalidation-secret) below).
-2. In the CMS, add a webhook to `https://your-site.example/_nbo/revalidate`, method `POST`, with the header `Authorization: Bearer <the secret>` and a JSON body such as `{"paths":["/blog"]}`.
-3. Publish something, then load the page twice.
+<!-- steps -->
+
+1. **Read the secret.** Read the environment's secret (see [The revalidation secret](#the-revalidation-secret) below).
+2. **Add the webhook.** In the CMS, add a webhook to `https://your-site.example/_nbo/revalidate`, method `POST`, with the header `Authorization: Bearer <the secret>` and a JSON body such as `{"paths":["/blog"]}`.
+3. **Try it.** Publish something, then load the page twice.
+
+<!-- /steps -->
 
 Use your site's address, not NBO's own address. NBO's API stays behind your SSH tunnel; a CMS cannot reach it, and does not need to. If your CMS can only send a fixed body, put one path or tag in it. If it cannot set headers, point it at a small function of your own that holds the secret and makes the call.
 
@@ -69,6 +75,8 @@ NBO can make the call for you. Each environment (Production, one of your own, or
 
 - **Revalidate pages:** `POST /projects/{id}/stages/{stageId}/revalidate` with `{"tags": [...], "paths": [...]}` (at least one), or on the server `nbo-server revalidate <projectId> --stage <stageId> --path /blog --tag posts`. The answer is per cloud, such as "Cloud Run answered 401" or "revalidated". NBO calls your site's own address for you. In production mode it refuses to do that over plain `http`, so the secret never crosses the internet unprotected; wait until the address is `https`.
 - If the environment has no ISR page, the call answers `409` "Nothing in this environment uses ISR yet".
+
+<!-- /choose -->
 
 ## The revalidation secret
 
@@ -99,6 +107,8 @@ The cache belongs to one app: one environment on one cloud.
 - **Cloud Run** adds one service per app, billed only while it answers: about $3 or less a month at a million ISR page views, nothing while idle, mostly inside Cloud Run's free tier. Add about $0.06 a month for the secret and about $0.02 for the cache image in Artifact Registry.
 - A build with no ISR page gets no cache, and the next deploy removes the one an earlier build had.
 
+<!-- fold -->
+
 ## Limits
 
 - **In memory only.** The cache holds up to 96 MiB and drops the pages used least recently first. A page larger than a quarter of that is not stored. A restarted cache starts empty, and pages render again on the next visit.
@@ -108,6 +118,8 @@ The cache belongs to one app: one environment on one cloud.
 - **Not shared.** Clouds and environments do not share a cache, and there is no "purge everything" call. Revalidate by tag or path.
 - **Prefetching.** A page with many `<Link>`s to ISR pages costs one render per prefetch, because those requests skip the cache. Use `prefetch={false}` where it matters.
 - **Partial prerendering** shells do not refresh until the next deploy, even for `"use cache"` content.
+
+<!-- /fold -->
 
 ## If it does not work
 

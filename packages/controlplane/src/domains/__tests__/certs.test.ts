@@ -2189,6 +2189,24 @@ describe("the ephemeral certificate cap (Review Focus 5)", () => {
     expect(store.countEphemeralCertOrders(base, "")).toBe(1);
   });
 
+  it("a host under the project's preview domain counts against the cap of that domain", async () => {
+    const store = await edgeStore();
+    const p = shop(store);
+    const stage = store.createEphemeralStage(p.id, {
+      branch: "feat",
+      host: `feat--shop.${base}`,
+      expiresAt: "",
+      label: "",
+    });
+    for (let i = 0; i < 20; i++)
+      store.recordEphemeralCertOrder("preview.example.com", `x${i}.preview.example.com`, t0.toISOString());
+    const d = store.addDomain(p.id, "feat.preview.example.com", "preview", "edge", stage.id);
+    const h = harness(store, { a: allAtEdge([d.host]) });
+    await h.loop.tick();
+    expect(store.getDomain(d.id)).toMatchObject({ status: "cert_pending", warning: ephemeralCertCapWarning });
+    expect(h.acme.hosts).not.toContain(d.host);
+  });
+
   it("a renewal of a preview host counts too: over the cap it waits, still Active, with the warning", async () => {
     const store = await edgeStore();
     const p = shop(store);

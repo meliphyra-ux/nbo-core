@@ -60,8 +60,15 @@ export const LINK_ROUTE_TIERS: Readonly<Record<string, TierRule>> = deepFreeze({
   "POST /projects": 2,
   "POST /projects/setup": 2,
   "POST /projects/{projectID}/setup/retry": 2,
+  // previewDomain is left out: setting it is Tier 2, like adding a domain.
   "PATCH /projects/{projectID}/settings": {
-    onlyKeys: ["pollingEnabled", "speedInsights", "speedInsightsInject", "speedInsightsSampleRate"],
+    onlyKeys: [
+      "pollingEnabled",
+      "mergeRequestPreviews",
+      "speedInsights",
+      "speedInsightsInject",
+      "speedInsightsSampleRate",
+    ],
   },
   "DELETE /projects/{projectID}": 2,
 
@@ -83,6 +90,7 @@ export const LINK_ROUTE_TIERS: Readonly<Record<string, TierRule>> = deepFreeze({
   "PUT /projects/{projectID}/git": 2,
   "POST /projects/{projectID}/git/deploy-key": 2,
   "POST /projects/{projectID}/git/poll": 1,
+  "GET /projects/{projectID}/git/branches": 0,
   "GET /projects/{projectID}/builds": 0,
   "POST /projects/{projectID}/builds": { withoutKey: "values" },
   "GET /builds/{buildID}": 0,

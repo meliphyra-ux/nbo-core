@@ -6,7 +6,16 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { isHttpsGitUrl, isSshGitUrl, repoSlug, lsRemoteHead, lsRemoteHeads, parseLsRemoteHeads } from "../gitremote.js";
+import {
+  branchNameProblem,
+  isHttpsGitUrl,
+  isSshGitUrl,
+  repoSlug,
+  lsRemoteHead,
+  lsRemoteHeads,
+  parseLsRemoteHeads,
+  resolveShortSha,
+} from "../gitremote.js";
 
 const scratchDirs: string[] = [];
 afterEach(async () => {
@@ -140,5 +149,61 @@ describe("lsRemoteHeads", () => {
   });
   it("rejects on an unreachable repo", async () => {
     await expect(lsRemoteHeads(join(tmpdir(), `nbo-missing-repo-${Date.now()}`))).rejects.toThrow(/git ls-remote/);
+  });
+});
+
+describe("branchNameProblem", () => {
+  it("accepts ordinary branch names", () => {
+    for (const ok of ["main", "feature/x", "fix-1.2", "release/2026-11", "user/a_b", "a@b"])
+      expect(branchNameProblem(ok)).toBeNull();
+  });
+  it("refuses what git check-ref-format refuses, and anything flag-shaped", () => {
+    for (const bad of [
+      "",
+      "-x",
+      "--upload-pack=touch /tmp/x",
+      "a..b",
+      "../x",
+      "has space",
+      "tab\there",
+      "ctl\u0001x",
+      "del\u007fx",
+      "a~1",
+      "a^b",
+      "a:b",
+      "a?b",
+      "a*b",
+      "a[b",
+      "a\\b",
+      "/x",
+      "x/",
+      "a//b",
+      "x.",
+      ".hidden",
+      "a/.b",
+      "x.lock",
+      "a.lock/b",
+      "@",
+      "a@{b",
+      "x".repeat(251),
+    ])
+      expect(branchNameProblem(bad), JSON.stringify(bad)).not.toBeNull();
+    expect(branchNameProblem(42)).not.toBeNull();
+  });
+});
+
+describe("resolveShortSha", () => {
+  const heads = new Map([
+    ["main", "abc1234" + "0".repeat(33)],
+    ["copy", "abc1234" + "0".repeat(33)],
+    ["other", "abc1299" + "1".repeat(33)],
+  ]);
+  it("resolves a prefix matching one commit, even at several heads", () => {
+    expect(resolveShortSha("abc1234", heads)).toBe("abc1234" + "0".repeat(33));
+    expect(resolveShortSha("abc129", heads)).toBe("abc1299" + "1".repeat(33));
+  });
+  it("answers null for an ambiguous or unknown prefix", () => {
+    expect(resolveShortSha("abc12", heads)).toBeNull();
+    expect(resolveShortSha("fff0000", heads)).toBeNull();
   });
 });

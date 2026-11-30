@@ -24,9 +24,13 @@ Each visitor stays on the cloud the edge first gave them, so a page and its scri
 
 A **split** is the share of visitors each cloud gets, written as percentages that add up to 100. It matters once the project runs on two or more clouds that have each deployed successfully.
 
+<!-- steps -->
+
 1. Read the project's clouds and their split: `GET /projects/{id}/traffic`. Each cloud has an `id`.
 2. Send the new split: `PUT /projects/{id}/traffic` with `{ "weights": { "<cloud id>": 90, "<cloud id>": 10 } }`. On the server: `nbo-server api PUT /projects/<id>/traffic --body-stdin`.
 3. Read it again. You know it worked when it shows `edgeInSync: true`: the edge has the same numbers as NBO. If it is `false`, send the split again, or wait for the next sync (about 45 seconds).
+
+<!-- /steps -->
 
 The rules:
 
@@ -51,8 +55,12 @@ Each cloud serves its own live build, and the clouds can differ when automatic d
 
 A **transfer** moves a project's traffic to one cloud (Cloud Run, AWS Lambda, or any connected cluster, including from one cluster to another), gradually, so a problem on the new side affects only a few visitors before you notice.
 
+<!-- steps -->
+
 1. Pick the destination: Cloud Run, AWS Lambda, or a connected cluster by its id (`nbo-server status` lists them).
 2. Start it: `nbo-server transfer <project id> --to cloudrun` (or `--to lambda`, or `--to kc_...`), or `POST /projects/{id}/transfer` with `{ "target": "kubernetes", "clusterId": "kc_..." }`. If the workspace uses [names-only variables](./environments.md#dont-store-variable-values), send them as `values` in the same body.
+
+<!-- /steps -->
 
 NBO then does this; the project summary shows the transfer's `status` at each step:
 
@@ -72,6 +80,8 @@ Each cloud keeps its own page cache, so pages cached on the old cloud are not co
 
 A project can run on Cloud Run, AWS Lambda and any number of connected clusters at once. The traffic route lists one row per cloud, named by its `displayName` (the cluster's name, Cloud Run, or AWS Lambda). A transfer to a new cloud takes traffic from every other cloud in proportion to the shares they had when it started.
 
+<!-- fold -->
+
 ## Known limits
 
 - A cluster without public entry can't take traffic, and a transfer to it is refused (see [Changing the split by hand](#changing-the-split-by-hand)).
@@ -81,9 +91,13 @@ A project can run on Cloud Run, AWS Lambda and any number of connected clusters 
 - Removing a cloud only stops NBO deploying there; its running service stays until you delete it.
 - A transfer between a real cluster and a real Google project has not run yet (see the note under [Moving to another cloud: transfers](#moving-to-another-cloud-transfers)).
 
+<!-- /fold -->
+
 ## How it works
 
-Everything above is done by two programs and a database. The control-plane stores the split, and the edge applies it.
+Everything above is done by two programs and a database. The control-plane stores the split, and the edge applies it. Open the part you want:
+
+<!-- fold -->
 
 ### The edge program
 
@@ -190,3 +204,5 @@ The weights are stored in the database, on each cloud entry (`environments.traff
 ### Proving it works
 
 `packages/loadtest` sends a steady stream of requests through the edge while shifting weights, and fails if a single request fails. This was the gate for the cloud switch ("zero failed requests across a weight shift under load"), and it runs against the Rust edge too.
+
+<!-- /fold -->

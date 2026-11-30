@@ -24,6 +24,16 @@ export type StageKind = "production" | "preview" | "development" | "custom" | "e
 // failed attempt (retried with backoff), "removed" when its app is gone.
 export type StageRemoval = "" | "removing" | "removal-failed" | "removed";
 
+// StageMergeRequest: the GitLab merge request or Bitbucket pull request an
+// ephemeral stage previews (git/merge-requests.ts); its removal follows the
+// merge request's close or merge.
+export interface StageMergeRequest {
+  provider: "gitlab" | "bitbucket";
+  number: number;
+  url: string;
+  title: string;
+}
+
 export interface Stage {
   id: string;
   projectId: string;
@@ -50,6 +60,8 @@ export interface Stage {
   // When its removal finished (ISO; "" = not removed, or removed before NBO
   // recorded this). GET .../stages lists a removed stage for 7 days after.
   removedAt: string;
+  // Ephemeral stages core made for a merge (pull) request; null for the others.
+  mergeRequest: StageMergeRequest | null;
 }
 
 export type StagePatch = Partial<
@@ -66,6 +78,7 @@ export type StagePatch = Partial<
     | "nextAttemptAt"
     | "removalError"
     | "removedAt"
+    | "mergeRequest"
   >
 >;
 
@@ -87,6 +100,7 @@ CREATE TABLE IF NOT EXISTS stages (
 	next_attempt_at TEXT NOT NULL DEFAULT '',
 	removal_error TEXT NOT NULL DEFAULT '',
 	removed_at TEXT NOT NULL DEFAULT '',
+	merge_request TEXT NOT NULL DEFAULT '',
 	UNIQUE(project_id, name)
 );
 `;
@@ -101,6 +115,8 @@ export const ephemeralStageColumns: [string, string][] = [
   ["next_attempt_at", "TEXT NOT NULL DEFAULT ''"],
   ["removal_error", "TEXT NOT NULL DEFAULT ''"],
   ["removed_at", "TEXT NOT NULL DEFAULT ''"],
+  // JSON of the stage's StageMergeRequest ('' = none).
+  ["merge_request", "TEXT NOT NULL DEFAULT ''"],
 ];
 
 const builtIns = ["production", "preview", "development"] as const;
@@ -334,10 +350,20 @@ type Row = {
   next_attempt_at: string;
   removal_error: string;
   removed_at: string;
+  merge_request: string;
 };
 
 const columns =
-  "id, project_id, name, kind, branch, auto_deploy, host, last_seen_sha, created_at, expires_at, label, removal_status, removal_attempts, next_attempt_at, removal_error, removed_at";
+  "id, project_id, name, kind, branch, auto_deploy, host, last_seen_sha, created_at, expires_at, label, removal_status, removal_attempts, next_attempt_at, removal_error, removed_at, merge_request";
+
+function parseMergeRequest(raw: string): StageMergeRequest | null {
+  if (raw === "") return null;
+  try {
+    return JSON.parse(raw) as StageMergeRequest;
+  } catch {
+    return null;
+  }
+}
 const order =
   "CASE kind WHEN 'production' THEN 0 WHEN 'preview' THEN 1 WHEN 'development' THEN 2 ELSE 3 END, created_at, rowid";
 
@@ -359,6 +385,7 @@ function toStage(r: Row): Stage {
     nextAttemptAt: r.next_attempt_at,
     removalError: r.removal_error,
     removedAt: r.removed_at,
+    mergeRequest: parseMergeRequest(r.merge_request),
   };
 }
 
@@ -453,7 +480,7 @@ export function attachStageMethods(db: DatabaseSync, store: Store): Store {
       const next = { ...current, ...patch };
       if (!removalStates.has(next.removal)) throw new ErrInvalid(`unknown removal state "${String(next.removal)}"`);
       db.prepare(
-        "UPDATE stages SET branch = ?, auto_deploy = ?, host = ?, last_seen_sha = ?, expires_at = ?, label = ?, removal_status = ?, removal_attempts = ?, next_attempt_at = ?, removal_error = ?, removed_at = ? WHERE id = ?",
+        "UPDATE stages SET branch = ?, auto_deploy = ?, host = ?, last_seen_sha = ?, expires_at = ?, label = ?, removal_status = ?, removal_attempts = ?, next_attempt_at = ?, removal_error = ?, removed_at = ?, merge_request = ? WHERE id = ?",
       ).run(
         next.branch,
         next.autoDeploy ? 1 : 0,
@@ -466,6 +493,7 @@ export function attachStageMethods(db: DatabaseSync, store: Store): Store {
         next.nextAttemptAt,
         next.removalError,
         next.removedAt,
+        next.mergeRequest ? JSON.stringify(next.mergeRequest) : "",
         id,
       );
       // A head set here gets its time, as in updateProject.

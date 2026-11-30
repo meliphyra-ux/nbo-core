@@ -45,6 +45,8 @@ export interface Harness {
   cloud: FakeCloudSetup;
   teardown: FakeCloudTeardown;
   head: string;
+  // repoPath: the local repository the harness's repo URL clones from.
+  repoPath: string;
   commit(message: string): Promise<string>;
   call(
     method: string,
@@ -144,6 +146,7 @@ export async function startHarness(
     cloud,
     teardown,
     head: repo.head,
+    repoPath: repo.repoPath,
     commit: repo.commit,
     call,
     stopEdge: () => new Promise<void>((r) => server.close(() => r())),

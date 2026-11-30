@@ -53,6 +53,8 @@ kubectl delete service,deployment lb-test
 
 If the address stays `<pending>` for ten minutes, the cluster has no LoadBalancer implementation. Fix that before connecting. On Hetzner, the load balancer also needs a location: see the Hetzner section below.
 
+<!-- choose: Where do you make the cluster? -->
+
 ## Google Kubernetes Engine (GKE)
 
 GKE is Google's managed Kubernetes. **Autopilot** mode lets Google manage the nodes, so there is nothing to size. You need a Google Cloud project with billing on, and the `gcloud` tool logged in (`gcloud auth login`).
@@ -76,6 +78,8 @@ If you also connected Google Cloud in NBO, images go to Artifact Registry and th
 This is the setup [Launch NBO on a server](../production.md#the-steps-at-a-glance) has in mind: NBO running with Docker Compose on one machine and a k3s cluster on Hetzner for the edge and your sites. You can run the commands below on that machine; NBO itself doesn't need them.
 
 Hetzner is a low-cost European host. It has no one-click Kubernetes, so a community tool, `hetzner-k3s`, builds a cluster of **k3s** (a lightweight Kubernetes) on Hetzner servers. It also installs Hetzner's cloud controller, which is what makes LoadBalancer services work.
+
+<!-- steps -->
 
 1. Create a Hetzner Cloud project and, under Security, an API token with read and write rights.
 2. Install `hetzner-k3s`, `kubectl` and Helm. On an Ubuntu server you don't need Homebrew:
@@ -145,6 +149,8 @@ Hetzner is a low-cost European host. It has no one-click Kubernetes, so a commun
 
    You know it worked when the test service gets an address. If it never does, check that the Hetzner cloud controller pod is running: `kubectl -n kube-system get pods | grep hcloud`.
 
+<!-- /steps -->
+
 **Cost:** you pay per server and per load balancer. Check Hetzner's pricing page. To remove everything, first set `protect_against_deletion: false` in `cluster.yaml` (the tool refuses to delete a protected cluster), then run `hetzner-k3s delete --config cluster.yaml` and type the cluster name when it asks you to confirm.
 
 ## DigitalOcean
@@ -166,9 +172,13 @@ Run the checks above.
 
 **Cost:** you pay for the worker nodes and for each LoadBalancer. Check DigitalOcean's pricing page. Delete with `doctl kubernetes cluster delete nbo-cluster`.
 
+<!-- /choose -->
+
 ## Connect it in NBO
 
 On the NBO server, with `nbo-server` (see [Connect your clouds](../production.md#3-connect-your-clouds) for the details):
+
+<!-- steps -->
 
 1. Get the cluster's admin kubeconfig (from `cat kubeconfig` or `doctl kubernetes cluster kubeconfig show`).
 2. Write a `registry.json` that says where images live (below).
@@ -182,6 +192,8 @@ On the NBO server, with `nbo-server` (see [Connect your clouds](../production.md
    ```
 
    Add `--context <name>` for a context other than the kubeconfig's current one. NBO checks the version and installs its account. You know it worked when it answers with the cluster's id (`kc_...`).
+
+<!-- /steps -->
 
 Images need somewhere to live. With Google Cloud connected, NBO can push them to Artifact Registry: `{ "registry": { "kind": "artifact-registry" } }`. That needs Google Cloud connected first; NBO refuses it otherwise. Without it, name a registry such as Docker Hub or GitHub's `ghcr.io`: `{ "registry": { "kind": "custom", "server": "ghcr.io/you", "username": "you" }, "registryPassword": "..." }`.
 

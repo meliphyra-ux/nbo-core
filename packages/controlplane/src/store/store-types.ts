@@ -51,6 +51,12 @@ export interface Project {
   skipFirstBuild: boolean;
   // keyWaitSince: when setup began waiting for a deploy key (ISO, "" = not waiting).
   keyWaitSince: string;
+  // GitLab merge request / Bitbucket pull request previews (git/merge-requests.ts);
+  // on by default, used only for gitlab.com and bitbucket.org repositories.
+  mergeRequestPreviews: boolean;
+  // previewDomain: every live ephemeral stage also answers at
+  // <hostLabel>.<previewDomain> (domains/preview-domain.ts); "" = none.
+  previewDomain: string;
 }
 
 export type ProjectPatch = Partial<
@@ -67,6 +73,8 @@ export type ProjectPatch = Partial<
     | "lastWebhookAt"
     | "skipFirstBuild"
     | "keyWaitSince"
+    | "mergeRequestPreviews"
+    | "previewDomain"
   >
 >;
 

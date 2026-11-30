@@ -6,6 +6,7 @@ import { createTestMux } from "../../__tests__/test-mux.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { serveFetch } from "@nbo/nodehost";
@@ -37,6 +38,7 @@ interface Harness {
   deploys: FakeDeploymentTrigger;
   cloud: FakeCloudSetup;
   head: string;
+  repoPath: string;
   commit(message: string): Promise<string>;
   call(method: string, path: string, body?: unknown): Promise<{ status: number; json: any; text: string }>;
 }
@@ -83,7 +85,7 @@ async function harness(): Promise<Harness> {
     }
     return { status: res.status, json, text };
   };
-  return { store, registry, v2, deploys, cloud, head: repo.head, commit: repo.commit, call };
+  return { store, registry, v2, deploys, cloud, head: repo.head, repoPath: repo.repoPath, commit: repo.commit, call };
 }
 
 const staticSetup = (overrides: Record<string, unknown> = {}) => ({
@@ -255,6 +257,113 @@ describe("v2 routes", () => {
     expect((await h.call("POST", `/projects/${id}/builds`, { stage: name })).status).toBe(409);
     h.store.updateStage(pv.id, { removal: "removing" });
     expect((await h.call("POST", `/projects/${id}/builds`, { stage: name })).status).toBe(409);
+  });
+
+  it("GET /projects/{id}/git/branches lists the heads, the production branch first and flagged", async () => {
+    const h = await harness();
+    const id = await deployedProject(h);
+    execFileSync("git", ["branch", "feature/x"], { cwd: h.repoPath });
+    execFileSync("git", ["branch", "alpha"], { cwd: h.repoPath });
+    const res = await h.call("GET", `/projects/${id}/git/branches`);
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual([
+      { name: "main", sha: h.head, production: true, stage: "production" },
+      { name: "alpha", sha: h.head, production: false, stage: null },
+      { name: "feature/x", sha: h.head, production: false, stage: null },
+    ]);
+    expect((await h.call("GET", "/projects/proj_nope/git/branches")).status).toBe(404);
+  });
+
+  it("POST /projects/{id}/builds with the production branch builds Production", async () => {
+    const h = await harness();
+    const id = await deployedProject(h);
+    const next = await h.commit("second");
+    const res = await h.call("POST", `/projects/${id}/builds`, { branch: "main" });
+    expect(res.status).toBe(202);
+    expect(res.json).toMatchObject({ revision: next, stageId: h.store.productionStage(id).id });
+    await h.v2.queue.idle(id);
+  });
+
+  it("POST /projects/{id}/builds with another branch makes its ephemeral environment once and builds there", async () => {
+    const h = await harness();
+    const id = await deployedProject(h);
+    execFileSync("git", ["branch", "feature/x"], { cwd: h.repoPath });
+    const first = await h.call("POST", `/projects/${id}/builds`, { branch: "feature/x" });
+    expect(first.status).toBe(202);
+    await h.v2.queue.idle(id);
+    const pv = h.store.listStages(id, { includeEphemeral: true }).filter((s) => s.kind === "ephemeral");
+    expect(pv).toHaveLength(1);
+    expect(pv[0]).toMatchObject({ branch: "feature/x", removal: "" });
+    expect(first.json).toMatchObject({ revision: h.head, stageId: pv[0]!.id });
+    expect(h.store.listEnvironments(id, { stageId: pv[0]!.id })).toHaveLength(1);
+    expect((await h.call("GET", `/projects/${id}/git/branches`)).json[1]).toMatchObject({
+      name: "feature/x",
+      stage: pv[0]!.name,
+    });
+    const again = await h.call("POST", `/projects/${id}/builds`, { branch: "feature/x" });
+    expect(again.status).toBe(202);
+    expect(again.json.stageId).toBe(pv[0]!.id);
+    await h.v2.queue.idle(id);
+    expect(h.store.listStages(id, { includeEphemeral: true }).filter((s) => s.kind === "ephemeral")).toHaveLength(1);
+  });
+
+  it("POST /projects/{id}/builds refuses a bad or unknown branch without making an environment", async () => {
+    const h = await harness();
+    const id = await deployedProject(h);
+    for (const branch of ["--upload-pack=touch /tmp/x", "-x", "a..b", "../x", "has space", "x\u0001", 7]) {
+      const res = await h.call("POST", `/projects/${id}/builds`, { branch });
+      expect(res.status, JSON.stringify(branch)).toBe(400);
+    }
+    const unknown = await h.call("POST", `/projects/${id}/builds`, { branch: "nope" });
+    expect(unknown.status).toBe(400);
+    expect(unknown.json.error).toContain("nope");
+    const both = await h.call("POST", `/projects/${id}/builds`, { branch: "main", stage: "production" });
+    expect(both.status).toBe(400);
+    expect(h.store.listStages(id, { includeEphemeral: true }).some((s) => s.kind === "ephemeral")).toBe(false);
+  });
+
+  it("POST /projects/{id}/builds answers 502 when the branch's new preview hits a cloud error, as POST /stages does", async () => {
+    const h = await harness();
+    const id = await deployedProject(h);
+    execFileSync("git", ["branch", "feature/x"], { cwd: h.repoPath });
+    h.v2.setup.addCloud = async () => {
+      throw new Error("gcloud exploded");
+    };
+    const res = await h.call("POST", `/projects/${id}/builds`, { branch: "feature/x" });
+    expect(res.status).toBe(502);
+    expect(res.json.error).toContain("gcloud exploded");
+    expect(h.store.listStages(id, { includeEphemeral: true }).some((s) => s.kind === "ephemeral")).toBe(false);
+  });
+
+  it("POST /projects/{id}/builds resolves a short sha at one head and asks for the full sha otherwise", async () => {
+    const h = await harness();
+    const id = await deployedProject(h);
+    const res = await h.call("POST", `/projects/${id}/builds`, { revision: h.head.slice(0, 7) });
+    expect(res.status).toBe(202);
+    expect(res.json.revision).toBe(h.head);
+    await h.v2.queue.idle(id);
+    const other = h.head.startsWith("0000000") ? "fffffff" : "0000000";
+    const unknown = await h.call("POST", `/projects/${id}/builds`, { revision: other });
+    expect(unknown.status).toBe(400);
+    expect(unknown.json.error).toContain("full 40-character sha");
+    expect((await h.call("POST", `/projects/${id}/builds`, { revision: "abc" })).status).toBe(400);
+  });
+
+  it("promotes a preview build by building its commit for Production", async () => {
+    const h = await harness();
+    const id = await deployedProject(h);
+    execFileSync("git", ["branch", "feature/x"], { cwd: h.repoPath });
+    await h.commit("main moves on");
+    const preview = await h.call("POST", `/projects/${id}/builds`, { branch: "feature/x" });
+    await h.v2.queue.idle(id);
+    const promoted = await h.call("POST", `/projects/${id}/builds`, {
+      stage: "production",
+      revision: preview.json.revision,
+    });
+    expect(promoted.status).toBe(202);
+    expect(promoted.json).toMatchObject({ revision: h.head, stageId: h.store.productionStage(id).id });
+    await h.v2.queue.idle(id);
+    expect(h.store.getBuild(promoted.json.id).status).toBe("succeeded");
   });
 
   it("POST /projects refuses a name with two hyphens in a row", async () => {

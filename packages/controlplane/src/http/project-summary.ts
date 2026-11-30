@@ -24,6 +24,7 @@ import { environmentClusterId } from "../clouds/connections.js";
 import { cannotTakeTrafficReason } from "../edge/edge-table.js";
 import type { Mode } from "../mode.js";
 import { stageViews, type StageView } from "../stages/stage-routes.js";
+import { mergeRequestsView, type MergeRequestsView } from "../git/merge-requests.js";
 
 export type BuildSummary = BuildListItem & EphemeralBuildInfo;
 
@@ -82,6 +83,9 @@ export interface ProjectSummary {
   // stages: every environment (Production, Preview, Development, custom
   // ones). environments, productionBuild and domainUrl keep meaning Production.
   stages: StageView[];
+  // mergeRequests: GitLab merge request / Bitbucket pull request previews
+  // (provider null for other hosts), why they aren't working, and the ones skipped.
+  mergeRequests: MergeRequestsView;
 }
 
 function withoutLog(store: Store, b: Build | undefined): BuildSummary | null {
@@ -134,6 +138,7 @@ export function summarize(store: Store, projectId: string, v2: Pick<V2, "edgePub
     activeTransfer: store.getActiveTransfer(projectId) ?? null,
     latestTransfer: store.getLatestTransfer(projectId) ?? null,
     stages: stageViews(store, v2, projectId, { builds, git, production: environments }),
+    mergeRequests: mergeRequestsView(projectId, git),
   };
 }
 

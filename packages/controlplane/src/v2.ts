@@ -44,6 +44,7 @@ import { createEdgeJobs, type EdgeJobs } from "./edge/edge-jobs.js";
 import type { ExpiryDeps } from "./stages/stage-expiry.js";
 import { createProjectPoller, type ProjectPoller } from "./git/poller.js";
 import { createLinkControl, type LinkControl } from "./link/routes.js";
+import { createMergeRequestPreviews } from "./git/merge-requests.js";
 
 // V2 is everything the v2 routes and the poll loop need, wired once —
 // by main.ts for the real process and by tests with fakes only at the
@@ -172,6 +173,8 @@ export interface V2Options {
   // link: the link control main.ts attaches its client to (a detached one,
   // which reports "off", by default).
   link?: LinkControl;
+  // gitApiFetch: how merge request previews call GitLab's and Bitbucket's API (tests pass a fake).
+  gitApiFetch?: typeof fetch;
 }
 
 // pickEdgeSync re-evaluates on every call which edge carries traffic: the
@@ -221,7 +224,17 @@ export function wireV2(store: Store, options: V2Options): V2 {
     onDeployed: (projectId, environmentId) => edgeSync.onDeployed(projectId, environmentId),
     artifacts: options.artifacts,
   });
-  const queue = createBuildQueue(store, runner, supplied, { concurrency: options.buildConcurrency });
+  // Merge request previews need the wired V2 (wired below) to make and remove previews.
+  let wired: V2 | undefined;
+  const mergeRequests = createMergeRequestPreviews({
+    store,
+    fetch: options.gitApiFetch ?? fetch,
+    v2: () => wired!,
+  });
+  const queue = createBuildQueue(store, runner, supplied, {
+    concurrency: options.buildConcurrency,
+    onJobDone: (id) => void mergeRequests.onBuildDone(id),
+  });
   const setup = createSetup({
     store,
     cloudSetup: options.cloudSetup,
@@ -267,7 +280,7 @@ export function wireV2(store: Store, options: V2Options): V2 {
   const now = options.now ?? (() => new Date());
   const pollHeads = options.lsRemoteHeads ?? ((repo: string, opts?: GitRemoteOptions) => lsRemoteHeads(repo, opts));
   const stageExpiry: ExpiryDeps = { store, edgeSync, cloudTeardown, certs, mode: options.mode ?? "dev", supplied, now };
-  return {
+  wired = {
     queue,
     edgeSync,
     setup,
@@ -278,7 +291,7 @@ export function wireV2(store: Store, options: V2Options): V2 {
     lsRemote,
     lsRemoteHeads: pollHeads,
     gitAuth,
-    poller: createProjectPoller({ store, queue, edgeSync, lsRemoteHeads: pollHeads, gitAuth, setup }),
+    poller: createProjectPoller({ store, queue, edgeSync, lsRemoteHeads: pollHeads, gitAuth, setup, mergeRequests }),
     mode: options.mode ?? "dev",
     googleConnect: options.googleConnect ?? createGoogleConnect({ store, run: cmd }),
     kubeConnect,
@@ -301,6 +314,7 @@ export function wireV2(store: Store, options: V2Options): V2 {
     revalidateFetch: options.revalidateFetch,
     link: options.link ?? createLinkControl(),
   };
+  return wired;
 }
 
 export interface DomainUrlContext {
